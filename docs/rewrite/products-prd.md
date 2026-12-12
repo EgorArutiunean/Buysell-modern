@@ -27,7 +27,7 @@ Replace the Python `products` and `product_groups` tables with one hierarchical 
 | D8 | Products carry `created_at` and `updated_at`. |
 | D9 | Database is PostgreSQL 16. |
 | D10 | Dimensions (weight, volume, length, width, height) belong to the packaging unit, not to the product. |
-| D11 | Files and supplier mappings are separate entities linked by `product_id`. |
+| D11 | Files use the shared file library; supplier mappings are separate entities linked by `product_id`. |
 | D12 | Units follow a two-level model: global `units` directory and per-product `product_units`. See `product-units-prd.md`. |
 
 ## 4. Entity: `products`
@@ -95,9 +95,9 @@ Deactivating a folder blocks new documents from using any item in its subtree.
 Specified in [product-units-prd.md](product-units-prd.md). That file is the single source of truth for `units` and `product_units`.
 Barcode associations and scan behavior are specified in [product-barcodes-prd.md](product-barcodes-prd.md).
 
-### 7.2 `product_files` (item only, 1:many)
+### 7.2 Files (item only)
 
-`product_id`, `storage_key`, `file_name`, `mime_type`, `size_bytes`, `is_primary`, `sort_order`, timestamps. The binary lives in object storage; PostgreSQL keeps metadata only.
+Products use the shared `files` and `file_links` design in [files-prd.md](files-prd.md). Primary image and display order are open questions there.
 
 ### 7.3 `supplier_products` (item only, many:1)
 
@@ -109,7 +109,7 @@ Barcode associations and scan behavior are specified in [product-barcodes-prd.md
 
 ## 8. Module boundaries (NestJS)
 
-- Module `catalog` owns `products`, `product_units`, `product_files` and `supplier_products`.
+- Module `catalog` owns `products`, `product_units` and `supplier_products`. File storage and link ownership are to be decided in the shared file design.
 - It exports read services such as `getProduct`, `getProductsByIds` and `search`.
 - Other modules reference products by `id` only and never write to catalog tables.
 - Catalog emits events such as `product.deactivated`.
