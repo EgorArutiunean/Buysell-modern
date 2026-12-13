@@ -1,8 +1,10 @@
 # Agent instructions
 
-Buy Modern (`faethon-system` on `main`) is the PostgreSQL replacement for the legacy BuySell warehouse and accounting program. The running app is FastAPI, SQLAlchemy 2, Alembic, React, TypeScript, and Vite. PostgreSQL 16 is the application database. SQLite exists only for unit tests and a temporary local fallback.
+The current purpose is a rewrite of Buy Modern to NestJS and PostgreSQL. Design drafts live in `docs/rewrite/`. Open those drafts when a task needs a decision they record.
 
-Read the service and its tests before changing a business rule. Several files under `docs/` describe an earlier slice and disagree with the code. When they disagree, the service and the tests win.
+Buy Modern (`faethon-system` on `main`) is the PostgreSQL replacement for the legacy BuySell warehouse and accounting program. The running app is FastAPI, SQLAlchemy 2, Alembic, React, TypeScript, and Vite. PostgreSQL 16 is the application database. SQLite exists only for unit tests and a temporary local fallback. Change the Python app only when the task explicitly asks for that.
+
+Read the service and its tests before changing a business rule. Files under `docs/` outside `docs/rewrite/` describe an earlier slice and can disagree with the code. When they disagree, the service and the tests win.
 
 ## Spend fewer tokens
 
