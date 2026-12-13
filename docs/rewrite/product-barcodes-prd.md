@@ -76,6 +76,14 @@ When no match is found, tell those users they need a catalog editor to add it.
 
 These scan interactions describe the intended future workflow; screen design is not part of this draft.
 
+## Permissions
+
+Follow the [permissions standard](permissions-standard.md). Barcode lookup
+uses `products.read`; adding, editing, or removing an association uses
+`products.update`. All six initial roles can look up barcodes; administrators,
+directors, and managers can maintain associations. Product and barcode business
+rules still apply.
+
 ## Postponed
 
 - Parsing structured GS1 QR codes and extracting product identifiers.

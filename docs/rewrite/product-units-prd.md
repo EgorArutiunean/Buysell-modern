@@ -105,6 +105,7 @@ for example, `numeric_14_6` means `numeric(14,6)`.
 | Field | Type | Null | Notes |
 | --- | --- | --- | --- |
 | `id` | bigint identity | no | PK |
+| `entity_code` | text | no | Generated UM code under the [entity code standard](entity-codes-standard.md) |
 | `code` | text | no | unique, UN/CEFACT Rec. 20 code |
 | `name` | text | no | unique |
 | `short_name` | text | no | unique |
@@ -155,9 +156,22 @@ Receiving 5 boxes of water stores 5 × 12 = 60 pieces. Converting back: 60 ÷ 12
 - Stock quantities have 3 decimals (`numeric(14,3)`). A line whose `base_quantity` is not exact at 3 decimals is rejected.
 - Amounts and quantities are decimals, never JavaScript `number`.
 
-## 8. Open questions
+## Permissions
 
-1. Does `supplier_products` need its own supplier unit and conversion factor, or does it reference a `product_units` row?
+Follow the [permissions standard](permissions-standard.md). All six initial
+roles can read the shared `units` directory; only administrators can create,
+update, or delete units, subject to business rules. Product-unit assignments
+follow product access: creating the required base unit with a product uses
+`products.create`; later changes use `products.update`. Directors, managers,
+and administrators can make those changes. Conversion and reference rules
+continue to apply.
+
+## 8. Supplier products
+
+`supplier_products.product_unit_id` can reference an existing unit of the
+matched product. For example, a supplier selling water by the box uses
+the water box row above. That row alone stores the factor of 12.
+If the product changes, clear the old unit or select one for the new product.
 
 ## 9. Postponed
 
