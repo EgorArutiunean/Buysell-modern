@@ -40,8 +40,9 @@ entry must survive rollback of the failed operation.
 Record successful changes to business data, including creation, edits,
 deactivation, reactivation, posting, cancellation and deletion. Save the change
 and its audit entry together so they either both succeed or both roll back.
-Log only relevant business fields. Exclude credentials and tokens. Account
-security events and retention periods remain open. The settings PRD defers
+Log only relevant business fields. Exclude credentials and tokens. A confirmed
+registration writes one notification that names the new account and includes
+no password. Other account security events and retention periods remain open. The settings PRD defers
 settings change history.
 
 ```mermaid

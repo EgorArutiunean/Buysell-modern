@@ -88,6 +88,7 @@ erDiagram
         bigint      id PK
         bigint      user_id FK
         text        token_hash UK
+        text        device_label
         timestamptz created_at
         timestamptz last_seen_at
         timestamptz expires_at
@@ -106,7 +107,13 @@ in another table), and UK means a unique value.
 - `user_passwords.user_id` identifies the password row and references
   `users.id`. Email sign-in finds the user by verified email and checks the
   entered password against that user's stored hash. A Google-only account has
-  no password row.
+  no password row. `password_hash` stores an Argon2id hash, including a unique
+  salt for that password. The minimum settings are 19 MiB of memory, 2
+  iterations, and 1 thread, following the
+  [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+  The plain password is never stored, and the first version adds no separate
+  pepper. If those settings are raised later, the application replaces the
+  stored hash the next time that person signs in with the correct password.
 - `user_external_accounts` stores one row per link. The pair
   `(provider, provider_user_id)` must be unique. After the provider confirms
   sign-in, Buy Modern looks up that pair and follows `user_id` to the account.
@@ -165,8 +172,9 @@ session. It is set at sign-in, and later requests do not move it. `last_seen_at`
 starts at sign-in. An accepted request moves it forward, and at most once every
 3 minutes, so a busy screen does not write the row on every request. The idle
 timeout is measured from `last_seen_at`. `revoked_at` stays empty until the
-session ends. IP address, browser name, and a status column wait until there
-is a devices screen.
+session ends. `device_label` is a short name taken from the browser at sign-in,
+for example "Chrome on Windows", so a person can tell their sessions apart.
+The client IP and a status column are not stored.
 
 The absolute lifetime, the idle timeout, and the session-row retention period
 are application-wide settings. See the [settings PRD](settings-prd.md). A person
@@ -189,9 +197,19 @@ time is before `expires_at`, the current time is within the idle timeout after
 
 Ordinary sign-out sets `revoked_at` for the current session and clears its
 browser cookie. For example, signing out on a laptop leaves a separate phone
-session usable. A completed password reset or account block revokes all of
-the user's existing sessions as part of the same operation. Unblocking
-requires a fresh sign-in.
+session usable.
+
+The signed-in person can see their own usable sessions: the device label, when
+the session started, and when it was last used. They can end any of those
+sessions. Ending one sets `revoked_at` on that row and leaves the others usable.
+An administrator can see and end the usable sessions of any account. Ending a
+session signs that device out. It does not block the account.
+
+A completed password reset revokes all of the user's existing sessions as part
+of the same operation. Only an administrator can block or unblock an account.
+Blocking sets `is_active` to false and revokes every existing session
+immediately, so every device is signed out. A blocked account cannot sign in.
+Unblocking sets the flag to true and requires a fresh sign-in.
 
 ## Sign-in and security
 
@@ -207,7 +225,11 @@ requires a fresh sign-in.
   otherwise require verification through this application before sign-in.
   When Google supplies a name, copy it into `users.name` once. The person can
   change `users.name` afterward. The Google account label stays in
-  `provider_metadata`.
+  `provider_metadata`. When an email address is confirmed, or a Google
+  registration arrives with an address Google has verified, write one audit
+  notification that names the new account and includes no password.
+  Registration does not wait for an administrator, and the first version sends
+  no separate email. See the [audit log PRD](audit-log-prd.md).
 - Verify a new email address before replacing the existing address. Verification
   is separate from the user's `is_active` flag.
 - Linking an external account must verify control of the accounts. Do not merge
@@ -227,9 +249,12 @@ requires a fresh sign-in.
 - Second-factor authentication is outside the first version. A later version
   may require an extra proof after the password or Google sign-in and before
   creating the session row.
-- Blocking an account sets `is_active` to false and ends all existing sessions.
-  A blocked account cannot sign in. Unblocking sets the flag to true and
-  requires a fresh sign-in.
+- Only an administrator can block or unblock an account. Blocking sets
+  `is_active` to false and revokes every existing session immediately, so the
+  person is signed out on every device. A blocked account cannot sign in.
+  Unblocking sets the flag to true and requires a fresh sign-in. Ending one
+  session from the device list signs out only that device and leaves the
+  account active.
 
 ### Password recovery
 
@@ -249,8 +274,12 @@ roles. It grants only these actions on the user's own account:
 
 - View and update their own name and email.
 - Change their own password when they have a password sign-in method.
+- View their own usable sessions and end any of them.
 - Manage their own linked sign-in methods, subject to safe linking and recovery
   rules that remain to be defined.
+
+Only an administrator can block or unblock an account, and can view or end
+another user's sessions. Other roles cannot.
 
 The server enforces that these actions apply only to the signed-in user's own
 account. The role grants no access to other users or business data, including
@@ -279,8 +308,7 @@ remain open until that later version.
 
 ## Open questions
 
-- Define password hashing details, safe link changes, and how to enforce the last
-  usable sign-in method rule. Settings details are tracked in the settings PRD.
-- Define account administration permissions, the registration default for `is_active` and the block/unblock workflow,
-  audit events, and retention or deletion rules.
-- Decide whether and how administrators are notified about new registrations.
+- Define safe link changes, and how to enforce the last usable sign-in method
+  rule. Settings details are tracked in the settings PRD.
+- Define the registration default for `is_active`, audit events for other
+  account changes, and account retention or deletion rules.
