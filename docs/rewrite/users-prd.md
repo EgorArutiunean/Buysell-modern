@@ -7,7 +7,8 @@ and open questions still need discussion.
 
 Identify each user, support sign-in and personal account settings, and grant
 business access through roles. People can register with Google or with email
-and password. Yandex sign-in is outside the current scope.
+and password. Yandex sign-in is outside the current scope. Passkeys are
+postponed to a later version.
 
 ## User fields
 
@@ -84,10 +85,11 @@ erDiagram
         timestamptz used_at "optional"
     }
     user_sessions {
-        bigint id PK
-        bigint user_id FK
-        text token_hash UK
+        bigint      id PK
+        bigint      user_id FK
+        text        token_hash UK
         timestamptz created_at
+        timestamptz last_seen_at
         timestamptz expires_at
         timestamptz revoked_at "optional"
     }
@@ -119,7 +121,7 @@ in another table), and UK means a unique value.
   and its account ID for sign-in. Exclude passwords, tokens and raw provider
   responses from metadata.
 - Removing a sign-in method requires another usable method to remain. All
-  methods share the user's account status, permissions and second-factor check.
+  methods share the user's account status and permissions.
 
 **Example.** Ana is user 42. Her external link is `(42, google, G123)`.
 If Buy Modern supports Yandex later, Ana can link `(42, yandex, Y456)` in
@@ -143,21 +145,47 @@ her proposed address. Her current address stays in `users.email` until she
 confirms. On confirmation, update `users.email`, set `users.email_verified_at`
 and mark the link used together.
 
+The verification-link lifetime is an application-wide setting. See the
+[settings PRD](settings-prd.md). A person cannot override it. The default is
+1 hour (3,600 seconds). Sending another verification link for the same address
+invalidates the previous unused link. The password reset link stays a fixed
+15 minutes and is not that setting.
+
 ### Browser sessions
 
-Each completed sign-in creates one `user_sessions` row for that browser, after
-any required second-factor check. Every sign-in method uses this table. One
-user can have several sessions. The row ID identifies the database record.
-Issue a fresh, unpredictable session secret to the browser and store only its
-unique one-way hash in `token_hash`.
+Each completed sign-in creates one `user_sessions` row for that browser. The
+first version has no second factor, so the row is created when password or
+Google sign-in succeeds. Every sign-in method uses this table. One user can
+have several sessions. The row ID identifies the database record. Issue a
+fresh, unpredictable session secret to the browser and store only its unique
+one-way hash in `token_hash`.
+
+`created_at` is the sign-in time. `expires_at` is the absolute end of the
+session. It is set at sign-in, and later requests do not move it. `last_seen_at`
+starts at sign-in. An accepted request moves it forward, and at most once every
+3 minutes, so a busy screen does not write the row on every request. The idle
+timeout is measured from `last_seen_at`. `revoked_at` stays empty until the
+session ends. IP address, browser name, and a status column wait until there
+is a devices screen.
+
+The absolute lifetime, the idle timeout, and the session-row retention period
+are application-wide settings. See the [settings PRD](settings-prd.md). A person
+cannot override them. The absolute lifetime defaults to 12 hours (43,200
+seconds) and is written into `expires_at` at sign-in. The idle timeout defaults
+to 8 hours (28,800 seconds). A person who returns within the idle timeout stays
+signed in until the absolute end, so a work shift stays signed in and a terminal
+left unused signs out the same day. A session row is kept for 30 days after it
+becomes unusable, then deleted. It is unusable when `revoked_at` is set, when
+`expires_at` has passed, or when `last_seen_at` is outside the idle timeout.
 
 The browser sends the secret in an HTTPS-only cookie (`Secure`) that page
 scripts cannot read (`HttpOnly`). Set an explicit `SameSite` policy compatible
 with the external sign-in flow and protect requests that change data against
 cross-site forgery. Keep the secret out of URLs and logs. On each authenticated
-request the server checks that the account is active, the session has not
-expired and `revoked_at` is empty.
-[OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+request the server accepts the session when the account is active, the current
+time is before `expires_at`, the current time is within the idle timeout after
+`last_seen_at`, and `revoked_at` is empty. This follows the
+[OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
 
 Ordinary sign-out sets `revoked_at` for the current session and clears its
 browser cookie. For example, signing out on a laptop leaves a separate phone
@@ -172,10 +200,14 @@ requires a fresh sign-in.
   sign in to that same account. Provider identifiers and password credentials
   use the separate tables above. Never store a
   plain-text password.
-- For email-and-password registration, send a verification link and require the
-  person to confirm the address before signing in. For Google registration,
+- For email-and-password registration, the person enters a name, email, and
+  password. The application creates the account and sends a verification link.
+  Sign-in waits until the address is confirmed. For Google registration,
   accept the address as verified only if Google confirms it is verified;
   otherwise require verification through this application before sign-in.
+  When Google supplies a name, copy it into `users.name` once. The person can
+  change `users.name` afterward. The Google account label stays in
+  `provider_metadata`.
 - Verify a new email address before replacing the existing address. Verification
   is separate from the user's `is_active` flag.
 - Linking an external account must verify control of the accounts. Do not merge
@@ -192,11 +224,9 @@ requires a fresh sign-in.
   email address, and set a password. Either method can then be used to sign in.
   Keep at least one usable sign-in method: for example, Google can be unlinked
   after adding a password, but not while it is the only usable method.
-- Two-factor authentication is optional for every user, including
-  administrators. A user can enable it for their own account. Apply it after
-  any linked sign-in method when enabled. Store protected verification material
-  separately from ordinary settings. The second-factor method and recovery flow
-  remain open.
+- Second-factor authentication is outside the first version. A later version
+  may require an extra proof after the password or Google sign-in and before
+  creating the session row.
 - Blocking an account sets `is_active` to false and ends all existing sessions.
   A blocked account cannot sign in. Unblocking sets the flag to true and
   requires a fresh sign-in.
@@ -204,13 +234,12 @@ requires a fresh sign-in.
 ### Password recovery
 
 1. The user selects **Forgot password?** and enters their email address.
-2. The application sends a time-limited password reset link to that address.
+2. The application shows the same confirmation whether or not that address has
+   an account. It sends the reset link only when the address belongs to an
+   account. The link expires 15 minutes after it is sent.
 3. The user opens the link and sets a new password.
 4. The application ends the user's existing sessions; other devices must sign
    in again.
-5. Two-factor authentication remains enabled if the user had enabled it.
-
-Reset-link expiry and the detailed recovery flow remain to be specified.
 
 ## Permissions
 
@@ -220,7 +249,6 @@ roles. It grants only these actions on the user's own account:
 
 - View and update their own name and email.
 - Change their own password when they have a password sign-in method.
-- Enable or disable their own two-factor authentication.
 - Manage their own linked sign-in methods, subject to safe linking and recovery
   rules that remain to be defined.
 
@@ -236,15 +264,21 @@ user's account. After receiving the manager role, they gain its business
 permissions while retaining their own-account access. Permission codes and the
 mechanism for granting the automatic base role remain to be designed.
 
+## Postponed
+
+Passkeys are a later sign-in method. The first version stays email and password,
+and Google, with no second factor. A passkey stores a public key for the user.
+The private key stays on that person's phone or computer and is unlocked there
+with a fingerprint, face, or device PIN. Sign-in asks the device to sign a
+challenge for this site's address, the server checks the signature, and success
+creates the same `user_sessions` row. The person adds a passkey from account
+settings while already signed in. The 15-minute email reset remains a way back
+in when every device that holds a passkey is lost. A shared warehouse terminal
+keeps using a password or Google. The table shape and the registration details
+remain open until that later version.
+
 ## Open questions
 
-- Choose the maximum session lifetime, inactivity timeout and session-row retention period.
-
-- Define verification-link expiry and renewal, and whether a name supplied by
-  Google can be changed independently.
-- Define reset-link expiry and the detailed email-and-password registration and
-  recovery flows.
-- Choose the second-factor method and recovery process.
 - Define password hashing details, safe link changes, and how to enforce the last
   usable sign-in method rule. Settings details are tracked in the settings PRD.
 - Define account administration permissions, the registration default for `is_active` and the block/unblock workflow,
