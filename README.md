@@ -7,3 +7,4 @@ BuySell Modern is a warehouse and accounting application being rewritten with Ne
 - [Shared entity code standard](docs/rewrite/entity-codes-standard.md)
 - [Working rules](AGENTS.md)
 - [Existing FastAPI and React application](https://github.com/EgorArutiunean/faethon-system)
+- [Local legacy database reader](tools/interbase/README.md)
