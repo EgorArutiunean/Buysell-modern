@@ -1,0 +1,6 @@
+# Local legacy database copies and real-data extracts
+/migration/legacy_work/
+/migration/legacy_exports/
+/migration/source_data/
+*.[gG][dD][bB]
+*.dump
