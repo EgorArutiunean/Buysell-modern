@@ -84,7 +84,7 @@ Users can edit their own personal settings. Administrators manage global
 application settings and can edit any user's personal settings; see the
 [settings PRD](settings-prd.md) for the boundaries and open permission details.
 
-The initial business roles come from the [workflow mind map](https://github.com/EgorArutiunean/faethon-system/blob/a49c882cd4773ac9fddd71a5cd4758419db44454/docs/domain-model/business-workflow-mindmap.html):
+The initial business roles come from the [workflow mind map](../domain-model/business-workflow-mindmap.html):
 `director`, `manager`, `accountant`, `warehouse`, and `driver`. Add a separate
 `administrator` role for system administration. The administrator receives all
 defined permissions, including access to restricted business areas, through the

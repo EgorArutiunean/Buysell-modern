@@ -4,6 +4,7 @@ This repository is for the NestJS, PostgreSQL 16, and React rewrite. Keep change
 
 ## Requirements
 
+- Use the [target workflow and decision log](docs/domain-model/target-business-workflow.md) for shared business rules. Follow the [implementation principles](docs/domain-model/implementation-principles.md) for workflow and interface changes. Use the [bilingual glossary](docs/domain-model/glossary.md) for business terms.
 - Read the relevant [rewrite draft](docs/rewrite/) before changing a feature. Mark proposals and open questions clearly. Record agreed decisions in the relevant draft.
 - Use the [existing application](https://github.com/EgorArutiunean/faethon-system) and its tests to check current behavior. If a draft and the current behavior disagree, verify whether the difference was agreed for the rewrite. Resolve unclear rules before implementing them, especially for stock, payments, cash, and debt.
 - Follow the shared [permissions](docs/rewrite/permissions-standard.md) and [entity code](docs/rewrite/entity-codes-standard.md) rules.
