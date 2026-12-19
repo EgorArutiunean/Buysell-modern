@@ -26,7 +26,7 @@ For example, selecting Рубль ПМР on a purchase of 100 rubles displays
 ## Directory and history
 
 Use USD as the single base for reporting, following
-[workflow decision G9](https://github.com/EgorArutiunean/faethon-system/blob/a49c882cd4773ac9fddd71a5cd4758419db44454/docs/domain-model/target-business-workflow.md).
+[workflow decision G9](../domain-model/target-business-workflow.md).
 Start with USD, PRB and MDL active and EUR inactive. An administrator can
 activate EUR later. A purchase entered in PRB keeps its original amount and
 currency when reported in USD.
