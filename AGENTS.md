@@ -1,12 +1,17 @@
 # Working on BuySell Modern
 
-This repository is for the NestJS, PostgreSQL 16, and React rewrite. Keep changes small and work through one feature or decision at a time.
+BuySell Modern is a warehouse and accounting rewrite planned for NestJS, PostgreSQL 16, and React. The repository currently contains the [rewrite requirements](docs/rewrite/) and a standalone Python tool for reading the legacy database. Keep changes small and work through one feature or decision at a time.
 
 ## Requirements
 
 - Read the relevant [rewrite draft](docs/rewrite/) before changing a feature. Mark proposals and open questions clearly. Record agreed decisions in the relevant draft.
 - Use the [existing application](https://github.com/EgorArutiunean/faethon-system) and its tests to check current behavior. If a draft and the current behavior disagree, verify whether the difference was agreed for the rewrite. Resolve unclear rules before implementing them, especially for stock, payments, cash, and debt.
 - Follow the shared [permissions](docs/rewrite/permissions-standard.md) and [entity code](docs/rewrite/entity-codes-standard.md) rules.
+
+## Legacy database
+
+- Use the [local legacy reader](tools/interbase/README.md) to check how the InterBase database stores data when planning a migration. Use the rewrite requirements to decide how the new application should behave.
+- Run the reader on localhost with a private, read-only copy. Keep real-data exports out of Git.
 
 ## Implementation
 
