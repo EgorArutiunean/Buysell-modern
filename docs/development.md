@@ -41,5 +41,5 @@ Use the remaining text for details reviewers cannot see in the visual, such as m
 
 - Apply a label that describes the change, such as `documentation` or `bug`. Add relevant area labels when available.
 - Assign the person responsible for follow-up, usually the author.
-- Request review from another developer when the PR is ready. Drafts can wait.
+- Select the other developer in the Reviewers field when opening a PR, including a draft. GitHub automatically requests code owner reviews when a PR is ready for review.
 - Leave Project and Milestone empty unless the work belongs to an active project or planned release.
