@@ -3,8 +3,8 @@
 Work on one feature or decision at a time. Use a branch and pull request for each focused change. Explain what changed and how you checked it. Read the references that apply to the task.
 
 - Discussing or changing a feature? Read its [rewrite draft](docs/rewrite/). Check current behavior against the [existing application and tests](https://github.com/EgorArutiunean/faethon-system). Resolve unexplained differences before implementation.
-- Changing shared business rules? Use the [workflow and decision log](docs/domain-model/target-business-workflow.md). For workflow or interface changes, follow the [implementation principles](docs/domain-model/implementation-principles.md). For terminology, use the [glossary](docs/domain-model/glossary.md).
+- Agreeing on a business rule? Check one concrete example together and record it with the agreed rule. For shared rules, use the [workflow and decision log](docs/domain-model/target-business-workflow.md). For workflow or interface changes, follow the [implementation principles](docs/domain-model/implementation-principles.md). For terminology, use the [glossary](docs/domain-model/glossary.md).
 - Changing permissions or entity codes? Follow the [permissions standard](docs/rewrite/permissions-standard.md) or [entity code standard](docs/rewrite/entity-codes-standard.md).
 - Inspecting legacy storage for migration? Follow the [legacy reader guide](tools/interbase/README.md). Use a private, read-only copy on localhost. Keep real-data exports out of Git. Use rewrite requirements for target behavior.
 - Implementing or testing code? Follow the [development rules](docs/development.md).
-- Recording a decision or editing project docs? Follow the [documentation guide](docs/documentation.md). Mark proposals and open questions clearly. Record agreed feature decisions in the relevant draft.
+- Deciding where to record a rule or agreement, or adding a reference here? Read the [documentation guide](docs/documentation.md). Mark proposals and open questions clearly. Record agreed feature decisions in the relevant draft.
