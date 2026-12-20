@@ -1,0 +1,42 @@
+{
+  "name": "buysell-modern-auth",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "commonjs",
+  "scripts": {
+    "migrate": "docker compose exec -T db psql -U postgres -d buysell -v ON_ERROR_STOP=1 < src/schema.sql",
+    "build": "tsc && esbuild web/app.tsx --bundle --minify --outfile=dist/app.js",
+    "start": "node --env-file=.env dist/src/main.js",
+    "lint": "eslint src web test playwright.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --env-file=.env node_modules/@playwright/test/cli.js test"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "argon2": "^0.45.3",
+    "nodemailer": "^10.6.8",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

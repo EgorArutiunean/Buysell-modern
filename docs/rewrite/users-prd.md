@@ -253,6 +253,12 @@ Unblocking sets the flag to true and requires a fresh sign-in.
   session from the device list signs out only that device and leaves the
   account active.
 
+### Open sign-in decision
+
+The existing application temporarily pauses sign-in for 15 minutes after five incorrect passwords by default.
+For example, a person who remembers the right password during that pause must still wait.
+The rewrite cooldown rule remains open. Password sign-in implementation waits for this decision.
+
 ### Password recovery
 
 1. The user selects **Forgot password?** and enters their email address.

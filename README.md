@@ -17,3 +17,5 @@ BuySell Modern is a warehouse and accounting application being rewritten with Ne
 - [Bilingual wholesale and accounting glossary](docs/domain-model/glossary.md) maps English terms to Russian and 1C terms.
 - [Product and UX implementation principles](docs/domain-model/implementation-principles.md) captures requirements agreed during workflow design.
 - [Domain discovery notes and transcript, November 25, 2026](https://docs.google.com/document/d/1x8CQ_ZssT7Lwyd8HaBjf-H4yIh3UaV5h/edit) is the source linked from the workflow document and contains the recording link.
+
+[Run local account registration and email verification](docs/local-registration.md).

@@ -4,3 +4,9 @@
 /migration/source_data/
 *.[gG][dD][bB]
 *.dump
+
+node_modules/
+dist/
+.env
+test-results/
+.local/
