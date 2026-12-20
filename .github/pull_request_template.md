@@ -1,11 +1,18 @@
 <!-- Start the PR title with a verb and name the change. Example: Add a product barcode search -->
 ## Summary
 
-<!-- What problem does this solve? -->
+<!-- Explain the problem and the technical change in one or two sentences. -->
 
-## Changes
+## How it works
 
-<!-- List the main changes reviewers should check. -->
+<!-- Prefer a Mermaid diagram for flows or relationships. Replace the example or remove it.
+```mermaid
+flowchart LR
+    A["Barcode input"] --> B["Product lookup"] --> C["Matching product"]
+```
+For visible UI changes, add a screenshot with descriptive alt text.
+Explain only details the visual leaves out. Remove this section if the summary is enough.
+-->
 
 ## Verification
 

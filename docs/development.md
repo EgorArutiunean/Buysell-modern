@@ -35,6 +35,10 @@ Use the [commit message template](../.gitmessage) when writing commits in an edi
 
 Use the [pull request template](../.github/pull_request_template.md) for every PR. Explain why the change is needed, what changed and how you checked it. Link a related issue when one exists.
 
+Keep the description technical and easy to scan. Open with one or two sentences, then show how the change works. Prefer a [Mermaid diagram](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) over a list of steps for workflows, dependencies or data flow. For visible interface changes, include a screenshot with descriptive alt text. Use both when they show different things. Omit the visual when it adds no information.
+
+Use the remaining text for details reviewers cannot see in the visual, such as migration risks or setup steps. Finish with the checks you ran and their results. The changed-line limit applies to the diff. There is no fixed word count for the description.
+
 - Apply a label that describes the change, such as `documentation` or `bug`. Add relevant area labels when available.
 - Assign the person responsible for follow-up, usually the author.
 - Request review from another developer when the PR is ready. Drafts can wait.
