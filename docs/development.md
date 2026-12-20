@@ -43,3 +43,9 @@ Use the remaining text for details reviewers cannot see in the visual, such as m
 - Assign the person responsible for follow-up, usually the author.
 - Request review from another developer when the PR is ready. Drafts can wait.
 - Leave Project and Milestone empty unless the work belongs to an active project or planned release.
+
+## Trail Code
+
+[Trail Code](https://github.com/trailhq/Trail-Code) was previously called Graft. With the `graft` CLI installed, run `graft build` from the repository root to create the local code map in `graft/`. Each clone builds its own map. Git ignores the generated files.
+
+Use `graft callers Database` to find where the legacy reader opens a database, or `graft ask "where is the database opened?" --source` to explore the code. Run `graft check` to verify the map. Read requirements directly in `docs/` because the code map does not cover them.
