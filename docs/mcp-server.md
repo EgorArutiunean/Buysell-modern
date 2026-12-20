@@ -1,6 +1,6 @@
 # MCP server design
 
-**Direction agreed for planning:** Design each useful assistant tool alongside its BuySell API operation. The implementation choices below are proposals. Reviewed December 20, 2026.
+**Direction agreed for planning:** Design each useful assistant tool alongside its BuySell API operation. Use Streamable HTTP over HTTPS for the first release. Other implementation choices below are proposals. Reviewed December 20, 2026.
 
 ## What belongs here
 
@@ -22,7 +22,7 @@ Agree on one example request and response first. The API and MCP work can then p
 
 ## Development setup proposal
 
-Use the official TypeScript server SDK in the same repository as the NestJS application. For a local pilot, use standard input/output (stdio), which lets a desktop client start the server as a local process. For a hosted pilot, use Streamable HTTP over HTTPS. Choose the first client before building either setup. [Official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+Use the official TypeScript server SDK in the same repository as the NestJS application. A hosted client connects to the MCP server by URL. If a desktop client needs standard input/output (stdio), it can launch a local process from the same codebase. Each connection uses one transport. Both entry points can share tool definitions, results and API calls under the user’s permissions. [MCP transports](https://modelcontextprotocol.io/specification/latest/basic/transports)
 
 When the first tool enters development, install the server package in its Node workspace and commit the lockfile. Use MCP Inspector to discover tools, inspect their schemas and call them with test data. The commands below use the stable package versions found in npm during this review. Recheck them and the supported Node versions when implementation starts. [Server package](https://www.npmjs.com/package/@modelcontextprotocol/server) · [Inspector guide](https://modelcontextprotocol.io/docs/tools/inspector)
 
