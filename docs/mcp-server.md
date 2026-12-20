@@ -12,10 +12,10 @@ Use account creation, sign-in, session lookup and sign-out for the first end-to-
 
 Proposed test with two synthetic accounts:
 
-1. Ana registers through BuySell, verifies her email and signs in. The MCP client uses the hosted authorization flow. Ana enters her credentials on the sign-in page.
-2. Ana asks “Where am I signed in?” The proposed read-only tool, `list_my_sessions`, takes an empty object. The API derives the user from the authorized request. The result lists Ana’s usable BuySell browser sessions with their device labels and last-seen times. Ben’s sessions and session secrets stay private.
+1. Ana registers through BuySell, verifies her email and signs in from two browsers. Ben signs in to his own test account. The MCP client uses the hosted authorization flow. Ana enters her credentials on the sign-in page.
+2. Ana asks “Where am I signed in?” Call the proposed [session lookup tool](rewrite/users-prd.md#proposed-mcp-session-lookup). Verify that the response contains both of Ana’s browsers and excludes Ben’s.
 3. Ana signs out of one BuySell browser. Verify that browser requires sign-in again and that her other browser still works. From an authorized client, repeat the lookup and check that the signed-out browser has disappeared.
-4. Separately revoke the MCP client’s authorization and verify that its next protected call requires authorization again. Whether browser sign-out should also end MCP access is an open design question.
+4. Separately revoke the MCP client’s authorization and verify that its next protected call requires authorization again. Check that Ana can still use her remaining browser session.
 
 This exercises the existing account flow with one new MCP tool. Registration and sign-out happen in BuySell for this proposed pilot. Before implementation, agree on the tool result with the team working on the users API and test it with the chosen client.
 

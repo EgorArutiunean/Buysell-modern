@@ -290,6 +290,14 @@ user's account. After receiving the manager role, they gain its business
 permissions while retaining their own-account access. Permission codes and the
 mechanism for granting the automatic base role remain to be designed.
 
+## Proposed MCP session lookup
+
+For the [first MCP exercise](../mcp-server.md#first-exercise-accounts-and-sessions), a signed-in user can ask “Where am I signed in?” The proposed read-only tool `list_my_sessions` accepts `{}`. The API identifies the caller from their authorization and applies the existing permission to view their own usable browser sessions. Reject unexpected arguments, including a user ID.
+
+Return a `sessions` list with the device label and last-seen time of each usable browser session. An authorized caller with no usable browser sessions receives an empty list. Missing, expired or revoked MCP access requires authorization. An unavailable API returns an error. Omit credentials and session secrets from every result.
+
+**Proposed sign-out behavior.** Signing out of one browser ends that browser session. The user's other browsers and separately authorized MCP client keep working. Revoking MCP access ends that client's access. For example, after Ana signs out of Firefox, her authorized assistant can still list her Chrome session. This proposal covers ordinary sign-out only.
+
 ## Postponed
 
 Passkeys are a later sign-in method. The first version stays email and password,
