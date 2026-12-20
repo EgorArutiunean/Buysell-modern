@@ -26,3 +26,20 @@ Exclude the following from all three limits.
 Handwritten tests and migrations count. Source code, scripts and configuration still count even though they are stored as text.
 
 For example, a pull request that adds 250 lines of code, deletes 150 lines of code and updates 600 lines of Markdown counts as 400 changed lines. It meets the limit.
+
+## Commits and pull requests
+
+Start commit subjects and pull request titles with a verb. Name the change in plain language, for example `Prevent duplicate barcodes on product units`. A commit describes one step. The PR title describes the complete change.
+
+Use the [commit message template](../.gitmessage) when writing commits in an editor. Enable it once per clone from the repository root with `git config --local commit.template .gitmessage`.
+
+Use the [pull request template](../.github/pull_request_template.md) for every PR. Explain why the change is needed, what changed and how you checked it. Link a related issue when one exists.
+
+Keep the description technical and easy to scan. Open with one or two sentences, then show how the change works. Prefer a [Mermaid diagram](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) over a list of steps for workflows, dependencies or data flow. For visible interface changes, include a screenshot with descriptive alt text. Use both when they show different things. Omit the visual when it adds no information.
+
+Use the remaining text for details reviewers cannot see in the visual, such as migration risks or setup steps. Finish with the checks you ran and their results. The changed-line limit applies to the diff. There is no fixed word count for the description.
+
+- Apply a label that describes the change, such as `documentation` or `bug`. Add relevant area labels when available.
+- Assign the person responsible for follow-up, usually the author.
+- Request review from another developer when the PR is ready. Drafts can wait.
+- Leave Project and Milestone empty unless the work belongs to an active project or planned release.
