@@ -7,7 +7,7 @@
   },
   "type": "commonjs",
   "scripts": {
-    "migrate": "docker compose exec -T db psql -U postgres -d buysell -v ON_ERROR_STOP=1 < src/schema.sql",
+    "migrate": "docker compose exec -T db psql -U postgres -d buysell -v ON_ERROR_STOP=1 < src/schema.sql && docker compose exec -T db psql -U postgres -d buysell -v ON_ERROR_STOP=1 < src/sessions.sql",
     "build": "tsc && esbuild web/app.tsx --bundle --minify --outfile=dist/app.js",
     "start": "node --env-file=.env dist/src/main.js",
     "lint": "eslint src web test playwright.config.ts",

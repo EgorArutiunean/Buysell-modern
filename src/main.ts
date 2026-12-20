@@ -1,20 +1,19 @@
 import 'reflect-metadata';
-import { Body, Controller, ForbiddenException, Get, Headers, Module, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Module, Post, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { Response } from 'express';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Accounts, origin } from './accounts';
+import { Accounts } from './accounts';
 
-function checkOrigin(value?: string) {
-  if (value !== origin) throw new ForbiddenException();
-}
+import { checkOrigin } from './shared';
+import { SessionController, Sessions } from './sessions';
 
 @Controller()
 class RegistrationController {
   constructor(private readonly accounts: Accounts) {}
 
-  @Get(['/', '/verify'])
+  @Get(['/', '/verify', '/account'])
   page(@Res() response: Response) {
     response.sendFile(resolve('web/index.html'));
   }
@@ -37,7 +36,7 @@ class RegistrationController {
   }
 }
 
-@Module({controllers: [RegistrationController], providers: [Accounts]})
+@Module({controllers: [RegistrationController, SessionController], providers: [Accounts, Sessions]})
 class App {}
 
 async function start() {

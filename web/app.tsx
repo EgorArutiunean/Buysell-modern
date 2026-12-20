@@ -1,3 +1,4 @@
+import { SessionPage } from './session-page';
 import { useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -33,4 +34,4 @@ function AccountPage() {
       <button disabled={busy}>{verify ? 'Confirm verification' : 'Create account'}</button>
     </form><p role="status">{message}</p></>;
 }
-createRoot(document.getElementById('root')!).render(<AccountPage />);
+createRoot(document.getElementById('root')!).render(location.pathname === '/account' ? <SessionPage /> : <AccountPage />);

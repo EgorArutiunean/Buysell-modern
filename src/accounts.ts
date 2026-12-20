@@ -1,30 +1,13 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { hash, argon2id } from 'argon2';
-import { Pool, PoolClient } from 'pg';
 import { entityCode } from './entity-code';
 import { createTransport } from 'nodemailer';
 
-export const origin = 'https://localhost:3107';
-const db = new Pool({host: '127.0.0.1', port: 55437, user: 'postgres',
-  database: 'buysell', password: process.env.DB_PASSWORD});
+import { digest, transaction, origin } from './shared';
+
 const smtp = createTransport({host: '127.0.0.1', port: 11027, secure: false,
   connectionTimeout: 5000, socketTimeout: 5000});
-const digest = (secret: string) => createHash('sha256').update(secret).digest('hex');
-
-async function transaction(action: (client: PoolClient) => Promise<void>) {
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
-    await action(client);
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 
 @Injectable()
 export class Accounts {
