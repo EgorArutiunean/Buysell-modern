@@ -6,19 +6,18 @@
 
 Model Context Protocol (MCP) lets an assistant discover and call named tools. Keep shared behavior and development guidance here. Record each approved tool’s user task, inputs, result, errors and required permission in the relevant feature draft beside the API behavior. The published tool schema describes the fields a client can send and receive. [MCP server concepts](https://modelcontextprotocol.io/docs/learn/server-concepts)
 
-## First tool proposal
+## First exercise: accounts and sessions
 
-Start with “Show me the warehouse directory.” The proposed tool, `list_warehouses`, takes an empty object and returns structured data. Each entry contains the warehouse code, name and active status. Include inactive entries so the answer describes the whole directory. Revisit paging before committing to an unbounded list. [Warehouse requirements and permissions](rewrite/warehouses-prd.md)
+Use account creation, sign-in, session lookup and sign-out for the first end-to-end exercise over Streamable HTTP. Follow the existing [users and sign-in draft](rewrite/users-prd.md) for registration, verification, permissions and session lifetime.
 
-Example result using invented data:
+Proposed test with two synthetic accounts:
 
-```json
-{"warehouses":[{"code":"WH000001","name":"Main warehouse","is_active":true}]}
-```
+1. Ana registers through BuySell, verifies her email and signs in. The MCP client uses the hosted authorization flow. Ana enters her credentials on the sign-in page.
+2. Ana asks “Where am I signed in?” The proposed read-only tool, `list_my_sessions`, takes an empty object. The API derives the user from the authorized request. The result lists Ana’s usable BuySell browser sessions with their device labels and last-seen times. Ben’s sessions and session secrets stay private.
+3. Ana signs out of one BuySell browser. Verify that browser requires sign-in again and that her other browser still works. From an authorized client, repeat the lookup and check that the signed-out browser has disappeared.
+4. Separately revoke the MCP client’s authorization and verify that its next protected call requires authorization again. Whether browser sign-out should also end MCP access is an open design question.
 
-The MCP server calls the BuySell API on behalf of the signed-in user. The API checks `warehouses.read` and applies the same rules as it does for the web application. An empty directory returns an empty array. A denied request or an unavailable API returns an error with no warehouse data. These cases must be distinguishable from an empty directory.
-
-Agree on one example request and response first. The API and MCP work can then proceed in parallel. Before release, discover and call the tool from the intended client against the real development API. Check a populated directory, an empty directory, a denied user, invalid arguments and an unavailable API.
+This exercises the existing account flow with one new MCP tool. Registration and sign-out happen in BuySell for this proposed pilot. Before implementation, agree on the tool result with the team working on the users API and test it with the chosen client.
 
 ## Development setup proposal
 
