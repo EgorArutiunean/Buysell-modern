@@ -296,6 +296,19 @@ For the [first MCP exercise](../mcp-server.md#first-exercise-accounts-and-sessio
 
 Return a `sessions` list with the device label and last-seen time of each usable browser session. An authorized caller with no usable browser sessions receives an empty list. Missing, expired or revoked MCP access requires authorization. An unavailable API returns an error. Omit credentials and session secrets from every result.
 
+**Proposed API and tool fields.** `GET /api/me/sessions` takes no user ID.
+The account screen receives `device_label`, `created_at` (sign-in time) and
+`last_seen_at` for each session. Times are UTC timestamps. The tool returns
+only the two fields in this example:
+
+```json
+{"sessions":[{"device_label":"Chrome on Windows","last_seen_at":"2026-12-20T07:00:00Z"}]}
+```
+
+Return `{"sessions":[]}` only after successful authorization and lookup.
+Report an authorization error for missing, expired or revoked access, and
+a service error when the API cannot complete the lookup.
+
 **Proposed sign-out behavior.** Signing out of one browser ends that browser session. The user's other browsers and separately authorized MCP client keep working. Revoking MCP access ends that client's access. For example, after Ana signs out of Firefox, her authorized assistant can still list her Chrome session. This proposal covers ordinary sign-out only.
 
 ## Postponed
