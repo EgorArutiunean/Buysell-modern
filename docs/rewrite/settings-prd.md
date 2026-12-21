@@ -27,8 +27,8 @@ For now, include only these application-wide settings:
 | Default time zone | Moldova (`Europe/Chisinau`), used when a user has not selected a time zone. |
 | Allowed file types | Initially JPEG, PNG, PDF and Word documents (`.doc` and `.docx`). |
 | Maximum file size | Initially 2 MB per file, displayed and managed in megabytes. |
-| Session lifetime | Absolute session length. Defaults to 12 hours (43,200 seconds) and is written to `expires_at` at sign-in. |
-| Session idle timeout | How long a session may go unused, measured from `last_seen_at`. Defaults to 8 hours (28,800 seconds). `last_seen_at` moves at most once every 3 minutes. |
+| Session lifetime | Absolute session length. Defaults to 15 hours (54,000 seconds) and is written to `expires_at` at sign-in. |
+| Session idle timeout | How long a session may go unused, measured from `last_seen_at`. Defaults to 8 hours (28,800 seconds). `last_seen_at` records each accepted user action in that browser. |
 | Session retention | How long a session row is kept after it becomes unusable. Defaults to 30 days. The row is unusable when it is revoked, past `expires_at`, or past the idle timeout. |
 | Verification link lifetime | How long an emailed address-verification link stays valid. Defaults to 1 hour (3,600 seconds). |
 
@@ -56,7 +56,7 @@ ordinary editable settings and use environment configuration or a secret manager
 
 Session lifetime, idle timeout, session retention, and verification-link
 lifetime are application restrictions. A personal preference cannot override
-them. Session limits are in the [users PRD](users-prd.md#browser-sessions).
+them. The first browser-session release uses fixed lifetime and idle defaults. A later release will let administrators edit them independently for all users. Session limits are in the [users PRD](users-prd.md#browser-sessions).
 The verification link is under
 [emailed action links](users-prd.md#emailed-action-links). The password reset
 link expires after 15 minutes and is a fixed rule there, not an editable setting.
