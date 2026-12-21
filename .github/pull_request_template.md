@@ -16,7 +16,7 @@ Explain only details the visual leaves out. Remove this section if the summary i
 
 ## Verification
 
-<!-- What did you check and what happened? Mention any checks you skipped and why. -->
+<!-- What did you check and what happened? For a feature or bug fix, name the first failing test, its observed failure, and the command and result after the change. Mention any checks you skipped and why. -->
 
 ## Related issue
 

@@ -6,6 +6,12 @@
 
 Run the relevant lint, type, and test checks before merging. Test migrations, stock and accounting behavior, and concurrent updates against PostgreSQL where applicable.
 
+## Plan before implementation
+
+Before writing tests or application code, show the requester a plan. Describe the current and expected behavior with one concrete example. List the steps, files likely to change, dependencies, first test, and checks. Wait for approval to start implementation. If the scope or a business rule changes, agree on the change before continuing.
+
+For features and bug fixes, follow the [test-driven development guide](testing.md).
+
 ## File, function and pull request sizes
 
 | Scope | Aim for | Maximum |
