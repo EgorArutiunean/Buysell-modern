@@ -16,7 +16,7 @@ postponed to a later version.
 | --- | --- | --- |
 | `id` | bigint identity | Internal key; never reused. |
 | `code` | text | Generated US code under the [entity code standard](entity-codes-standard.md). |
-| `name` | text | Required; person's displayed name. |
+| `name` | text | Optional at email registration; person's displayed name when available. |
 | `email` | text | Required; stored lowercase and unique regardless of capitalization. Contact address and possible login. |
 | `email_verified_at` | timestamptz | Empty until the current email address is verified. |
 | `phone` | text | Optional contact number. |
@@ -169,8 +169,7 @@ one-way hash in `token_hash`.
 
 `created_at` is the sign-in time. `expires_at` is the absolute end of the
 session. It is set at sign-in, and later requests do not move it. `last_seen_at`
-starts at sign-in. An accepted request moves it forward, and at most once every
-3 minutes, so a busy screen does not write the row on every request. The idle
+starts at sign-in. In the first version, an accepted request triggered by a user action counts as activity in that browser. Automatic refreshes and background jobs do not count. Review this rule and its tests when adding dashboard polling or other automation. Record the time of every accepted user action in that browser’s session. The idle
 timeout is measured from `last_seen_at`. `revoked_at` stays empty until the
 session ends. `device_label` is a short name taken from the browser at sign-in,
 for example "Chrome on Windows", so a person can tell their sessions apart.
@@ -178,7 +177,7 @@ The client IP and a status column are not stored.
 
 The absolute lifetime, the idle timeout, and the session-row retention period
 are application-wide settings. See the [settings PRD](settings-prd.md). A person
-cannot override them. The absolute lifetime defaults to 12 hours (43,200
+cannot override them. Use fixed lifetime and idle defaults initially. A later settings change will let administrators edit these two values independently for all users. The absolute lifetime defaults to 15 hours (54,000
 seconds) and is written into `expires_at` at sign-in. The idle timeout defaults
 to 8 hours (28,800 seconds). A person who returns within the idle timeout stays
 signed in until the absolute end, so a work shift stays signed in and a terminal
@@ -200,8 +199,9 @@ browser cookie. For example, signing out on a laptop leaves a separate phone
 session usable.
 
 The signed-in person can see their own usable sessions: the device label, when
-the session started, and when it was last used. They can end any of those
+the session started, and when it was last used. Mark the browser making the request as “This session”. They can end any of those
 sessions. Ending one sets `revoked_at` on that row and leaves the others usable.
+A separate “Sign out of all devices” action ends all of the caller’s browser sessions, including the current one.
 An administrator can see and end the usable sessions of any account. Ending a
 session signs that device out. It does not block the account.
 
@@ -211,16 +211,24 @@ Blocking sets `is_active` to false and revokes every existing session
 immediately, so every device is signed out. A blocked account cannot sign in.
 Unblocking sets the flag to true and requires a fresh sign-in.
 
+### Agreed examples
+
+- Ana confirms her email on her phone and signs in on her laptop. A new browser requires no additional check. Later she signs in on her phone. Her dashboard shows both browsers and marks the phone as the current session when viewed there.
+- Two laptops can both appear as “Chrome on Windows”. The dashboard shows their start and last-use times and marks the current session. Each row carries a distinct session identifier, separate from the browser secret. For self-service sign-out, the server verifies the selected session belongs to the caller and ends only that row.
+- Signing out on the laptop removes its entry. Ana can also end the laptop session from her phone. In either case the laptop’s next protected request requires sign-in and the phone still works. Choosing **Sign out of all devices** ends both if both are active.
+- Ana signs in at 8 AM. If she opens orders at 10:00 AM and 10:02 AM and then walks away, automatic dashboard refreshes do not extend her session and the eight-hour idle limit is reached at 6:02 PM. If she stays active throughout, she must sign in again at 11 PM. Activity on her phone does not extend her laptop session.
+- Blocking Ana ends both sessions immediately. Unblocking lets her sign in again. Neither old browser session regains access.
+
 ## Sign-in and security
 
+- Count consecutive wrong passwords per account across browsers. After five, wait 30 seconds before accepting another password attempt. Each further failed attempt after the wait doubles the delay, up to 15 minutes. Successful password sign-in resets the count. Existing sessions and password recovery stay available during the wait. On failed password sign-in, show “Sign-in failed. Wait a moment before trying again, or use Forgot password.” Use the same message for an unknown email. Send no email alert for failed attempts.
 - Support email and password and Google as sign-in methods. A user can link
   Google to an existing email-and-password account and use either method to
   sign in to that same account. Provider identifiers and password credentials
   use the separate tables above. Never store a
   plain-text password.
-- For email-and-password registration, the person enters a name, email, and
-  password. The application creates the account and sends a verification link.
-  Sign-in waits until the address is confirmed. For Google registration,
+- For email-and-password registration, the person enters email and password only. The form offers Show password and has no confirmation-password field. The application creates the account and sends a verification link.
+  Completing verification sends Ana to the sign-in page with “Email confirmed. You can now sign in.” Both the registration browser and the browser used for confirmation remain signed out until an explicit sign-in. For Google registration,
   accept the address as verified only if Google confirms it is verified;
   otherwise require verification through this application before sign-in.
   When Google supplies a name, copy it into `users.name` once. The person can
@@ -329,3 +337,33 @@ remain open until that later version.
 Keep blocked accounts so past business actions still identify the person who
 performed them. Account deletion is postponed. See the
 [audit log PRD](audit-log-prd.md) for the account events recorded in the first version.
+
+## Staged NestJS implementation plan (awaiting approval)
+
+Start from approved main. It currently contains project guidance without a runnable NestJS registration baseline. Before the first behavior test, establish a bootable NestJS test app, PostgreSQL test database and migration runner, test mail inbox, controllable clock and two independent browser cookie jars. Treat missing infrastructure as setup work. PRs #11 and #12 are withdrawn and supply no approved contract.
+
+Likely files (proposed): registration and session controllers, services and a session guard under `src/auth/`, user status service under `src/users/`, database migrations for accounts, credentials, verification links and sessions, and API tests under `test/`. Controllers handle requests and cookies. Services own the rules. The guard checks the account and session for each protected request.
+
+| Stage and behavior | First test to write | Expected initial failure | Result that makes it pass |
+| --- | --- | --- | --- |
+| 1. Register with email and password | Register Ana through the API with those two fields. | Registration is missing or requires a name. | One unverified account, a stored password hash, a verification email and no session. |
+| 2. Confirm email | Complete confirmation in a second browser and try an account request there. | Confirmation is missing or silently signs Ana in. | Email verified, link consumed once, sign-in page destination and confirmation message supplied, both browsers still signed out. |
+| 3. Sign in with a password | Sign in as verified, active Ana and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
+| 3a. Slow repeated password guesses | Enter five wrong passwords across two browsers. Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Ana can sign in and the count resets. Follow with a sixth wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
+| 4. Use linked Google sign-in | Complete sign-in with Ana’s linked Google identity using a test provider. | Google completion does not create the shared browser session. | The cookie opens the same account. An unlinked email match alone grants no access. |
+| 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Ana’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
+| 6. Sign out here | Sign out on the laptop, then request the profile with its original cookie and with the phone cookie. | Laptop access persists or both requests fail. | Laptop cookie is cleared and rejected by the server. Phone still works. |
+| 7. End a selected session | Give two browsers the same device label. From one, end the other by its session identifier, then list and try both sessions. | Targeted revocation is missing. | Only the calling browser remains usable and listed. Follow with an attempt against another user’s session and verify it stays usable. |
+| 8. Sign out everywhere | From the phone sign out of all devices, then retry both cookies. | Only the caller’s current session ends. | Both cookies fail, the phone cookie is cleared and another user stays signed in. |
+| 9. Expire idle sessions | Record laptop actions at 10:00 and 10:02 AM. Check expiry against 6:02 PM while the phone remains active. Simulate an automatic laptop refresh during the idle window. | The laptop expires early or survives the idle deadline. | Last use is 10:02 AM and the idle deadline is 6:02 PM. At that time the laptop requires sign-in, its entry disappears and the phone still works. Also check activity before the deadline extends only that browser’s idle window. |
+| 10. Enforce the maximum lifetime | Keep using a session from 8 AM until 11 PM. | Activity extends it past the absolute limit. | It works just before 11 PM and requires sign-in at 11 PM. |
+| 11. Block and unblock | Block Ana with two active sessions, retry both, then unblock and retry again. | Old sessions survive or become usable after unblocking. | Blocking revokes both in the same transaction and prevents new sign-ins. After unblocking only fresh sign-in works. |
+
+For each stage, run the first test and confirm it fails for the stated reason, implement the smallest passing change, then run the affected suite. Verify migrations on PostgreSQL, including concurrent login and block, followed by lint, type checks and the full suite. Check cookie attributes and protection for requests that change data through the real HTTP entry point. Check the confirmation message, redirect, Show password control and current-session label when the browser interface is connected.
+
+**Open questions before their affected stages**
+
+- Agree on API paths and field names for the dashboard actions. PR #10’s MCP fields and ordinary sign-out proposal remain proposals. The all-devices decision covers browser sessions.
+- Decide where a user can add a display name later. In the later global settings feature, decide how a changed idle limit affects existing sessions.
+
+**Faethon comparison.** Its [login and logout routes](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/app/api/routes/auth.py) issue an access token after a password check and invalidate all tokens on ordinary logout. Its [login tests](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/tests/test_auth_permissions.py) cover successful login and temporary lockout. Modern adds email confirmation and tracks browsers separately so ordinary logout ends only one session.
