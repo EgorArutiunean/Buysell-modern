@@ -7,3 +7,14 @@
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Local Supabase CLI state/temp files
+supabase/.temp/
+supabase/.branches/
+
+# Environment files (keep .env.example tracked)
+.env
+.env.*
+supabase/.env
+supabase/.env.*
+!.env.example
