@@ -1,18 +1,27 @@
+# Continuous Integration workflow for BuySell Modern.
+# Runs static checks, builds the NestJS app, verifies the OpenAPI spec, applies
+# Prisma migrations, and executes the Jest test suite against temporary
+# PostgreSQL 17 and Mailpit containers (no external services or secrets).
 name: CI
 
+# Run automatically on pull requests targeting main and whenever commits land on main.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
 
+# Grant read-only access to repository contents (least privilege).
 permissions:
   contents: read
 
+# Cancel older in-progress runs for the same PR or branch when new commits are pushed.
 concurrency:
   group:              ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Ephemeral CI-only connection settings pointing at the temporary service containers
+# started below (never uses real or hosted Supabase credentials).
 env:
   DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buysell_test
   MAILPIT_URL:  http://127.0.0.1:8025
@@ -21,9 +30,13 @@ env:
 
 jobs:
   verify:
+    name:    Verify NestJS app, Prisma migrations, OpenAPI, and tests
     runs-on: ubuntu-latest
 
+    # Temporary Docker services spun up only for the lifetime of this job.
     services:
+      # Ephemeral PostgreSQL 17 database matching local development.
+      # Docker waits for pg_isready to succeed before running job steps.
       postgres:
         image:   postgres:17
         env:
@@ -38,6 +51,8 @@ jobs:
           --health-timeout=5s
           --health-retries=5
 
+      # Ephemeral fake mail server that catches emails sent during integration tests.
+      # Port 8025 serves the HTTP API/UI used by tests; port 1025 receives SMTP mail.
       mailpit:
         image: axllent/mailpit
         ports:
@@ -45,37 +60,43 @@ jobs:
           - 1025:1025
 
     steps:
+      # 1. Fetch source code and set up the Node.js 24 toolchain with npm caching.
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache:        npm
 
-      - name: Install dependencies
+      # Clean install directly from package-lock.json for reproducible builds.
+      - name: Install dependencies (npm ci)
         run:  npm ci
 
+      # 2. Prepare Prisma client types and apply committed SQL migrations to Postgres.
       - name: Generate Prisma client
         run:  npm run prisma:generate
 
-      - name: Apply Prisma migrations
+      - name: Apply committed Prisma migrations
         run:  npm run prisma:migrate:deploy
 
-      - name: Lint
+      # 3. Run fast static, compilation, and API contract checks.
+      - name: Lint code with ESLint
         run:  npm run lint
 
-      - name: Typecheck
+      - name: Typecheck with TypeScript
         run:  npm run typecheck
 
-      - name: Build
+      - name: Build NestJS application
         run:  npm run build
 
-      - name: Check OpenAPI specification
+      # Fails if DTOs/controllers changed without regenerating openapi/openapi.json.
+      - name: Verify OpenAPI specification is up to date
         run:  npm run openapi:check
 
-      - name: Wait for Mailpit
+      # 4. Confirm Mailpit's HTTP API is accepting requests before running integration tests.
+      - name: Wait for Mailpit HTTP API
         run:  |
           for i in $(seq 1 30); do
             if curl --fail --silent --show-error http://127.0.0.1:8025/api/v1/messages > /dev/null; then
@@ -86,5 +107,6 @@ jobs:
           echo "Mailpit did not become ready in time" >&2
           exit 1
 
-      - name: Run tests
+      # Run unit and integration tests serially against Postgres 17 and Mailpit.
+      - name: Run Jest test suite
         run:  npm test
