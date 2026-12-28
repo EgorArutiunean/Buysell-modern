@@ -16,6 +16,8 @@ For local development on Linux, PostgreSQL and Mailpit run in project-specific D
 
 ## NestJS app and tests
 
+Use the Node.js version pinned in [`.nvmrc`](.nvmrc) (Node 26; run `nvm use` if you use nvm).
+
 Copy `.env.example` to `.env` and fill in your local `DATABASE_URL` password from `supabase status`, then run:
 
 ```sh

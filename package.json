@@ -2,6 +2,9 @@
   "name":            "buysell-modern",
   "version":         "0.1.0",
   "private":         true,
+  "engines":         {
+    "node": ">=26.0.0"
+  },
   "scripts":         {
     "build":                 "nest build",
     "start:dev":             "nest start --watch",

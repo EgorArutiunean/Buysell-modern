@@ -90,11 +90,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js from .nvmrc
         uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache:        npm
+          node-version-file: .nvmrc
+          cache:             npm
 
       # Clean install directly from package-lock.json for reproducible builds.
       - name: Install dependencies (npm ci)
@@ -160,11 +160,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js from .nvmrc
         uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache:        npm
+          node-version-file: .nvmrc
+          cache:             npm
 
       - name: Install dependencies (npm ci)
         run:  npm ci
