@@ -76,12 +76,20 @@ jobs:
       - name: Install dependencies (npm ci)
         run:  npm ci
 
-      # 2. Prepare Prisma client types and apply committed SQL migrations to Postgres.
+      # 2. Validate schema, generate Prisma client, apply migrations, and check for drift.
+      - name: Validate Prisma schema
+        run:  npx prisma validate
+
       - name: Generate Prisma client
         run:  npm run prisma:generate
 
       - name: Apply committed Prisma migrations
         run:  npm run prisma:migrate:deploy
+
+      # Compares the freshly migrated CI database against prisma/schema.prisma (exit code 2
+      # on drift) so schema edits without a committed migration fail CI without a shadow DB.
+      - name: Check Prisma schema and migration drift
+        run:  npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
       # 3. Run fast static, compilation, and API contract checks.
       - name: Lint code with ESLint
