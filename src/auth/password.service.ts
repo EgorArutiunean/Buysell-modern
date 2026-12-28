@@ -13,6 +13,8 @@ export const ARGON2ID_OPTIONS = {
 /**
  * Hashes and verifies user passwords with Argon2id and a unique per-password salt.
  * Plain-text passwords are never stored, and the first version uses no separate pepper.
+ * Detects rehash needs: stored hashes created with Argon2id parameters that differ
+ * from the current settings are reported as needing a re-hash.
  */
 @Injectable()
 export class PasswordService {
@@ -22,5 +24,17 @@ export class PasswordService {
 
   async verify(passwordHash: string, plainPassword: string): Promise<boolean> {
     return argon2.verify(passwordHash, plainPassword);
+  }
+
+  /**
+   * Reports whether the stored hash was created with parameters that differ from
+   * the current Argon2id options, so the hash should be re-created.
+   */
+  needsRehash(passwordHash: string): boolean {
+    return argon2.needsRehash(passwordHash, {
+      memoryCost: ARGON2ID_OPTIONS.memoryCost,
+      timeCost:   ARGON2ID_OPTIONS.timeCost,
+      parallelism: ARGON2ID_OPTIONS.parallelism,
+    });
   }
 }
