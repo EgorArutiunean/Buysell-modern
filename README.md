@@ -1,14 +1,17 @@
 # BuySell Modern
 
-BuySell Modern is a warehouse and accounting application being rewritten with NestJS, PostgreSQL 16, and React. This repository starts with the design documents for the rewrite.
+BuySell Modern is a warehouse and accounting application being rewritten with NestJS, PostgreSQL 17, and React. This repository starts with the design documents for the rewrite.
 
 - [Rewrite requirements and diagrams](docs/rewrite/)
+- [Local database setup and verification](docs/local-database.md)
 - [MCP server design proposal](docs/mcp-server.md)
 - [Shared permissions standard](docs/rewrite/permissions-standard.md)
 - [Shared entity code standard](docs/rewrite/entity-codes-standard.md)
 - [Working rules](AGENTS.md)
 - [Existing FastAPI and React application](https://github.com/EgorArutiunean/faethon-system)
 - [Local legacy database reader](tools/interbase/README.md)
+
+For local development on Linux, PostgreSQL and Mailpit run in project-specific Docker containers. Start them with `sh tools/start-local-stack.sh`; see the local database guide for prerequisites and network security checks.
 
 ## Business domain references
 
