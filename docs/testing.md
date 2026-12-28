@@ -25,4 +25,4 @@ In the pull request, record the observed failure, the command used to rerun the 
 
 ## Continuous integration
 
-GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on pull requests targeting `main` and pushes to `main` using Node 24 with ephemeral `postgres:17` and `axllent/mailpit` service containers. Each run installs dependencies with `npm ci`, generates the Prisma client, applies Prisma migrations, and runs `npm run lint`, `npm run typecheck`, `npm run build`, `npm run openapi:check`, and `npm test`.
+GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on pull requests targeting `main` and pushes to `main` using Node 24 with ephemeral `postgres:17` and `axllent/mailpit` service containers. Each run installs dependencies with `npm ci`, generates the Prisma client, applies Prisma migrations, and runs `npm run lint`, `npm run typecheck`, `npm run build`, `npm run openapi:check`, and `npm test`. A parallel job scans git history with Gitleaks and blocks tracked `.env` or legacy InterBase database/export files.

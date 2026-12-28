@@ -2,6 +2,8 @@
 # Runs static checks, builds the NestJS app, verifies the OpenAPI spec, applies
 # Prisma migrations, and executes the Jest test suite against temporary
 # PostgreSQL 17 and Mailpit containers (no external services or secrets).
+# A parallel job scans git history with Gitleaks and blocks tracked .env or
+# legacy InterBase database/export files.
 name: CI
 
 # Run automatically on pull requests targeting main and whenever commits land on main.
@@ -110,3 +112,43 @@ jobs:
       # Run unit and integration tests serially against Postgres 17 and Mailpit.
       - name: Run Jest test suite
         run:  npm test
+
+  secrets:
+    name:    Scan for secrets and forbidden files
+    runs-on: ubuntu-latest
+
+    steps:
+      # Fetch full commit history so Gitleaks can scan every commit, not only HEAD.
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Block tracked .env files (except .env.example) and legacy InterBase exports,
+      # even if someone bypassed .gitignore with `git add -f`.
+      - name: Check for tracked env and legacy database files
+        run:  |
+          forbidden=$(
+            git ls-files \
+              | grep -iE '(^|/)\.env($|\.)|\.(gdb|fdb|dump)$|^migration/(legacy_work|legacy_exports|source_data)/' \
+              | grep -vE '(^|/)\.env\.example$' \
+              || true
+          )
+          if [ -n "$forbidden" ]; then
+            echo "Forbidden environment or legacy database files are tracked in Git:" >&2
+            echo "$forbidden" >&2
+            exit 1
+          fi
+          echo "No forbidden environment or legacy database files are tracked."
+
+      # Scan git history for accidentally committed API keys, tokens, and passwords.
+      # Uses the official pinned Gitleaks container with --redact so secrets never appear in logs.
+      - name: Scan git history with Gitleaks
+        run:  |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git --redact --verbose /repo
