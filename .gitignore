@@ -21,3 +21,8 @@ supabase/.env.*
 
 # Local Git worktrees managed by Kanban
 /.worktrees/
+
+# Node / NestJS / generated Prisma client
+node_modules/
+dist/
+src/generated/prisma/
