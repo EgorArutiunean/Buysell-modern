@@ -163,4 +163,68 @@ describe('OpenAPI and Swagger UI', () => {
     expect(getJsonExample(doc, okMedia)).toEqual({ status: 'ok', database: 'up' });
     expect(getJsonExample(doc, errMedia)).toEqual({ status: 'error', database: 'down' });
   });
+
+  it('documents POST /api/auth/register with strict schema, metadata, and 201/400/409 examples', async () => {
+    const jsonRes = await request(devApp.getHttpServer()).get('/api/docs-json').expect(200);
+    const doc     = jsonRes.body as OpenApiDoc;
+    const op      = doc.paths['/api/auth/register']?.post as {
+      operationId?: string;
+      tags?:        string[];
+      summary?:     string;
+      description?: string;
+      requestBody?: { required?: boolean; content?: { 'application/json'?: JsonRecord } };
+      responses:    Record<string, { content?: { 'application/json'?: JsonRecord } }>;
+    };
+
+    expect(op.operationId).toBe('registerWithEmail');
+    expect(op.tags).toContain('Auth');
+    expect(op.summary).toBeTruthy();
+    expect(op.description).toMatch(/normaliz|lowercase/i);
+    expect(op.description).toMatch(/whitespace|spaces/i);
+    expect(op.description).toMatch(/no.*set-cookie|signed out/i);
+
+    expect(op.requestBody?.required).toBe(true);
+    const reqMedia  = op.requestBody?.content?.['application/json'];
+    const reqSchema = resolveSchema(doc, reqMedia?.schema);
+    expect(reqSchema?.type).toBe('object');
+    expect(reqSchema?.required).toEqual(expect.arrayContaining(['email', 'password']));
+    expect(reqSchema?.additionalProperties).toBe(false);
+    expect(getJsonExample(doc, reqMedia)).toMatchObject({
+      email:    expect.any(String),
+      password: expect.any(String),
+    });
+
+    const createdMedia  = op.responses['201']?.content?.['application/json'];
+    const badReqMedia   = op.responses['400']?.content?.['application/json'];
+    const conflictMedia = op.responses['409']?.content?.['application/json'];
+    expect(resolveSchema(doc, createdMedia?.schema)).toBeDefined();
+    expect(resolveSchema(doc, badReqMedia?.schema)).toBeDefined();
+    expect(resolveSchema(doc, conflictMedia?.schema)).toBeDefined();
+    expect(getJsonExample(doc, createdMedia)).toMatchObject({
+      message: expect.any(String),
+      user:    expect.objectContaining({ email: expect.any(String), isActive: true, emailVerifiedAt: null }),
+    });
+    expect(getJsonExample(doc, badReqMedia)).toMatchObject({
+      statusCode: 400,
+      message:    expect.any(String),
+      errors:     expect.arrayContaining([expect.objectContaining({ code: expect.any(String), message: expect.any(String) })]),
+    });
+    expect(getJsonExample(doc, conflictMedia)).toMatchObject({
+      statusCode: 409,
+      message:    expect.any(String),
+    });
+  });
+
+  it('rejects non-object JSON arrays on POST /api/auth/register with 400 ErrorResponse', async () => {
+    const res = await request(devApp.getHttpServer())
+      .post('/api/auth/register')
+      .send([])
+      .expect(400);
+
+    expect(res.body).toMatchObject({
+      statusCode: 400,
+      message:    expect.any(String),
+      errors:     expect.any(Array),
+    });
+  });
 });
