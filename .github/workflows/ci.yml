@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group:              ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buysell_test
+  MAILPIT_URL:  http://127.0.0.1:8025
+  SMTP_HOST:    127.0.0.1
+  SMTP_PORT:    1025
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image:   postgres:17
+        env:
+          POSTGRES_USER:     postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB:       buysell_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d buysell_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+      mailpit:
+        image: axllent/mailpit
+        ports:
+          - 8025:8025
+          - 1025:1025
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache:        npm
+
+      - name: Install dependencies
+        run:  npm ci
+
+      - name: Generate Prisma client
+        run:  npm run prisma:generate
+
+      - name: Apply Prisma migrations
+        run:  npm run prisma:migrate:deploy
+
+      - name: Lint
+        run:  npm run lint
+
+      - name: Typecheck
+        run:  npm run typecheck
+
+      - name: Build
+        run:  npm run build
+
+      - name: Check OpenAPI specification
+        run:  npm run openapi:check
+
+      - name: Wait for Mailpit
+        run:  |
+          for i in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:8025/api/v1/messages > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Mailpit did not become ready in time" >&2
+          exit 1
+
+      - name: Run tests
+        run:  npm test
