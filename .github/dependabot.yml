@@ -16,6 +16,18 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Keep all @nestjs/* packages on v11 until nestjs-zod adds NestJS 12 peer
+      # support (or we migrate to NestJS 12's native Standard Schema validation)
+      # and can perform a coordinated v12 upgrade.
+      - dependency-name: "@nestjs/*"
+        update-types:
+          - version-update:semver-major
+      # Hold TypeScript below v7 while ts-jest (<7) and typescript-eslint (<6.1.0)
+      # do not yet declare TypeScript 7 peer compatibility.
+      - dependency-name: typescript
+        versions:
+          - ">= 7.0.0"
 
   # GitHub Actions referenced in .github/workflows/ (keeps actions on supported Node runtimes).
   - package-ecosystem:        github-actions
