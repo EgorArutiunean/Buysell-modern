@@ -17,7 +17,7 @@
     "@nestjs/common":           "^11.0.0",
     "@nestjs/core":             "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
-    "@nestjs/swagger":          "^11.4.8",
+    "@nestjs/swagger":          "^12.2.0",
     "@prisma/adapter-pg":       "^7.0.0",
     "@prisma/client":           "^7.0.0",
     "argon2":                   "^0.45.3",
