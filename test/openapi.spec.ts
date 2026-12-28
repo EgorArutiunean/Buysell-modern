@@ -25,7 +25,7 @@ type OperationDoc = {
 type OpenApiDoc = {
   openapi:    string;
   info:       { title: string; description: string };
-  servers:    Array<{ url: string }>;
+  servers:    Array<{ url: string; description?: string }>;
   tags:       Array<{ name: string; description?: string }>;
   paths:      Record<string, Record<string, OperationDoc>>;
   components: { schemas?: Record<string, JsonRecord>; securitySchemes: Record<string, JsonRecord> };
@@ -139,6 +139,7 @@ describe('OpenAPI and Swagger UI', () => {
     for (const token of ['cookieAuth', "credentials: 'include'", 'UTC ISO-8601', 'strict', 'ErrorResponse']) {
       expect(devDoc.info.description).toContain(token);
     }
+    expect(devDoc.servers[0]).toEqual({ url: '/', description: 'Current server' });
     expect(devDoc.servers.map((server) => server.url)).toContain('http://127.0.0.1:3000');
     expect(devDoc.tags.find((tag) => tag.name === 'Health')?.description).toBeTruthy();
     expect(devDoc.tags.find((tag) => tag.name === 'Auth')?.description).toBeTruthy();

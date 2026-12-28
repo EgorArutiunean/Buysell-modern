@@ -111,6 +111,10 @@
   ],
   "servers": [
     {
+      "url": "/",
+      "description": "Current server"
+    },
+    {
       "url": "http://127.0.0.1:3000",
       "description": "Local development"
     }

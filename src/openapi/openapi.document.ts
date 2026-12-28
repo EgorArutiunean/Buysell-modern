@@ -33,6 +33,7 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setTitle('BuySell Modern API')
     .setDescription(API_DESCRIPTION)
     .setVersion('0.1.0')
+    .addServer('/', 'Current server')
     .addServer('http://127.0.0.1:3000', 'Local development')
     .addTag('Health', 'Service and database readiness checks.')
     .addTag('Auth', 'Account registration and authentication endpoints.')
