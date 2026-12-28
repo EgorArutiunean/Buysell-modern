@@ -28,6 +28,15 @@ updates:
       - dependency-name: typescript
         versions:
           - ">= 7.0.0"
+      # Keep Prisma on v7 until a dedicated Prisma 8 migration is planned
+      # (Prisma 8 replaces prisma/@prisma/client/@prisma/adapter-pg with
+      # @prisma/orm-* packages and removes Prisma 7 CLI commands).
+      - dependency-name: prisma
+        update-types:
+          - version-update:semver-major
+      - dependency-name: "@prisma/*"
+        update-types:
+          - version-update:semver-major
 
   # GitHub Actions referenced in .github/workflows/ (keeps actions on supported Node runtimes).
   - package-ecosystem:        github-actions
