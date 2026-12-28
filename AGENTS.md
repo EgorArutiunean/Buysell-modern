@@ -8,5 +8,6 @@ Work on one feature or decision at a time. Use a branch and pull request for eac
 - Changing permissions or entity codes? Follow the [permissions standard](docs/rewrite/permissions-standard.md) or [entity code standard](docs/rewrite/entity-codes-standard.md).
 - Inspecting legacy storage for migration? Follow the [legacy reader guide](tools/interbase/README.md). Use a private, read-only copy on localhost. Keep real-data exports out of Git. Use rewrite requirements for target behavior.
 - Implementing or testing code, writing a commit message or opening a pull request? Follow the [development rules](docs/development.md).
+- Creating, triaging, or picking up GitHub issues (including parent/sub-issues, labels, or dependent branches)? Follow the [issue and branch workflow](docs/issue-workflow.md).
 - Deciding where to record a rule or agreement, or adding a reference here? Read the [documentation guide](docs/documentation.md). Mark proposals and open questions clearly. Record agreed feature decisions in the relevant draft.
 - Tracing source code or checking callers? See the [Trail Code guide](docs/development.md#trail-code). Skip it for documentation-only work.

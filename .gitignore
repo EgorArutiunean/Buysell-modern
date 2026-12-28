@@ -18,3 +18,6 @@ supabase/.branches/
 supabase/.env
 supabase/.env.*
 !.env.example
+
+# Local Git worktrees managed by Kanban
+/.worktrees/
