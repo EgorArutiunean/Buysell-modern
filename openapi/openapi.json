@@ -1,0 +1,387 @@
+{
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "description": "Runs a lightweight PostgreSQL check (`SELECT 1`). Returns 200 when both API and database are reachable, or 503 when PostgreSQL cannot be reached.",
+        "operationId": "checkHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "API and PostgreSQL are reachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOkResponse_Output"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL is unreachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthDegradedResponse"
+                },
+                "example": {
+                  "status": "error",
+                  "database": "down"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check API and database health",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "description": "Creates an unverified active account and emails a single-use verification link. Normalizes email with trim + lowercase and accepts only one bare mailbox (no display names, angle brackets, or lists). Requires a password between 8 and 128 characters and preserves leading/trailing whitespace verbatim. Rejects unexpected JSON properties. Intentionally sets no `Set-Cookie` header; the caller remains signed out until email confirmation and explicit sign-in.",
+        "operationId": "registerWithEmail",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Unverified account created and confirmation email sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body, malformed email, password out of range, or unexpected fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "Validation failed",
+                  "errors": [
+                    {
+                      "code": "too_small",
+                      "path": [
+                        "password"
+                      ],
+                      "message": "Too small: expected string to have >=8 characters"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account with this email already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "statusCode": 409,
+                  "message": "An account with this email already exists.",
+                  "error": "Conflict"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Register a user account with email and password",
+        "tags": [
+          "Auth"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "BuySell Modern API",
+    "description": "HTTP API contract for the BuySell Modern NestJS backend.\n\n## Conventions for Frontend and AI Agents\n\n- **Authentication (`cookieAuth`):** Protected endpoints use an `HttpOnly` cookie named `session`. Browser clients must send requests with `credentials: 'include'` (or `withCredentials: true`).\n- **Timestamps:** All timestamps returned by the API are UTC ISO-8601 strings.\n- **Strict JSON request bodies:** Request DTOs are strict objects; unexpected fields are rejected with `400 Bad Request`.\n- **Errors (`ErrorResponse`):** Validation failures return `400` with `statusCode`, `message`, and structured `errors[]` entries (`code`, `path`, `message`). Other `4xx`/`5xx` HTTP exceptions return `statusCode`, `message`, and `error`.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Service and database readiness checks."
+    },
+    {
+      "name": "Auth",
+      "description": "Account registration and authentication endpoints."
+    }
+  ],
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3000",
+      "description": "Local development"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session",
+        "description": "HttpOnly browser session cookie set after sign-in."
+      }
+    },
+    "schemas": {
+      "HealthOkResponse_Output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "description": "Overall API status indicator.",
+            "example": "ok"
+          },
+          "database": {
+            "type": "string",
+            "const": "up",
+            "description": "PostgreSQL connectivity status indicator.",
+            "example": "up"
+          }
+        },
+        "required": [
+          "status",
+          "database"
+        ],
+        "description": "Successful health check payload.",
+        "example": {
+          "status": "ok",
+          "database": "up"
+        },
+        "additionalProperties": false
+      },
+      "HealthDegradedResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "error",
+            "description": "Overall API status indicator.",
+            "example": "error"
+          },
+          "database": {
+            "type": "string",
+            "const": "down",
+            "description": "PostgreSQL connectivity status indicator.",
+            "example": "down"
+          }
+        },
+        "required": [
+          "status",
+          "database"
+        ],
+        "description": "Degraded health check payload when the database check fails.",
+        "example": {
+          "status": "error",
+          "database": "down"
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Bare email address for the new account (normalized with trim + lowercase on save).",
+            "format": "email",
+            "example": "lena@example.com"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Account password (8-128 characters; leading and trailing spaces are preserved verbatim).",
+            "example": "correct horse battery staple"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "description": "Request body for creating an unverified email-and-password account.",
+        "example": {
+          "email": "lena@example.com",
+          "password": "correct horse battery staple"
+        },
+        "additionalProperties": false
+      },
+      "RegistrationResponse_Output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "User-facing confirmation notice instructing the caller to check email.",
+            "example": "Check your email to confirm your account."
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Internal numeric user ID serialized as a decimal string.",
+                "example": "2"
+              },
+              "code": {
+                "type": "string",
+                "description": "Generated unique user code with the US prefix.",
+                "example": "US000001"
+              },
+              "email": {
+                "type": "string",
+                "description": "Normalized lowercase email address.",
+                "format": "email",
+                "example": "lena@example.com"
+              },
+              "isActive": {
+                "type": "boolean",
+                "description": "Account activation flag; defaults to true on registration.",
+                "example": true
+              },
+              "emailVerifiedAt": {
+                "type": "null",
+                "description": "UTC ISO-8601 verification timestamp; always null until the email link is confirmed.",
+                "example": null
+              }
+            },
+            "required": [
+              "id",
+              "code",
+              "email",
+              "isActive",
+              "emailVerifiedAt"
+            ],
+            "additionalProperties": false,
+            "description": "Unverified user account created by registration."
+          }
+        },
+        "required": [
+          "message",
+          "user"
+        ],
+        "description": "Confirmation response returned after creating an unverified account.",
+        "example": {
+          "message": "Check your email to confirm your account.",
+          "user": {
+            "id": "2",
+            "code": "US000001",
+            "email": "lena@example.com",
+            "isActive": true,
+            "emailVerifiedAt": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "ValidationIssue": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable Zod issue code (for example `too_small` or `unrecognized_keys`)."
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "description": "JSON path segments pointing to the invalid field."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation of why the field failed validation."
+          }
+        },
+        "required": [
+          "code",
+          "path",
+          "message"
+        ],
+        "description": "One validation error entry inside an error response.",
+        "example": {
+          "code": "too_small",
+          "path": [
+            "password"
+          ],
+          "message": "Too small: expected string to have >=8 characters"
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "HTTP status code matching the response status.",
+            "example": 400
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Summary message or list of messages describing the failure.",
+            "example": "Validation failed"
+          },
+          "error": {
+            "description": "Standard HTTP reason phrase when returned by NestJS exceptions.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Structured validation issues included on Zod request-validation failures.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            }
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ],
+        "description": "Standard JSON error body returned on 4xx and 5xx responses.",
+        "example": {
+          "statusCode": 400,
+          "message": "Validation failed",
+          "errors": [
+            {
+              "code": "too_small",
+              "path": [
+                "password"
+              ],
+              "message": "Too small: expected string to have >=8 characters"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

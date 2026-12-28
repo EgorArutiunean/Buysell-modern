@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import {
+  buildOpenApiDocument,
   isSwaggerEnabled,
   mountSwaggerIfEnabled,
+  serializeOpenApiDocument,
 } from '../src/openapi/openapi.document';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -54,6 +58,74 @@ function getJsonExample(doc: OpenApiDoc, media: unknown): unknown {
   const schema = resolveSchema(doc, record.schema);
   if (schema && 'example' in schema) return schema.example;
   return undefined;
+}
+
+function collectDanglingRefs(doc: OpenApiDoc): string[] {
+  const dangling: string[] = [];
+  const visit = (node: unknown, path: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => visit(item, `${path}[${index}]`));
+      return;
+    }
+    if (typeof node !== 'object' || node === null) return;
+    for (const [key, value] of Object.entries(node as JsonRecord)) {
+      if (key === '$ref' && typeof value === 'string' && value.startsWith('#/')) {
+        if (resolveJsonPointer(doc, value) === undefined) {
+          dangling.push(`${path}.$ref -> ${value}`);
+        }
+      } else {
+        visit(value, `${path}.${key}`);
+      }
+    }
+  };
+  visit(doc, '$');
+  return dangling;
+}
+
+const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);
+
+function hasNonEmptyString(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function collectOpenApiQualityViolations(doc: OpenApiDoc): string[] {
+  const violations: string[] = [];
+  const seenIds              = new Set<string>();
+
+  for (const [route, pathItem] of Object.entries(doc.paths ?? {})) {
+    for (const [method, rawOp] of Object.entries(pathItem ?? {})) {
+      if (!HTTP_METHODS.has(method.toLowerCase())) continue;
+      const op    = rawOp as JsonRecord;
+      const label = `${method.toUpperCase()} ${route}`;
+
+      if (!hasNonEmptyString(op.operationId)) {
+        violations.push(`${label}: missing operationId`);
+      } else if (seenIds.has(op.operationId as string)) {
+        violations.push(`${label}: duplicate operationId "${op.operationId as string}"`);
+      } else {
+        seenIds.add(op.operationId as string);
+      }
+
+      if (!hasNonEmptyString(op.summary)) violations.push(`${label}: missing summary`);
+      if (!hasNonEmptyString(op.description)) violations.push(`${label}: missing description`);
+      if (!Array.isArray(op.tags) || op.tags.length === 0) violations.push(`${label}: missing tags`);
+
+      const reqMedia = (op.requestBody as { content?: JsonRecord } | undefined)?.content?.['application/json'];
+      if (reqMedia !== undefined && getJsonExample(doc, reqMedia) === undefined) {
+        violations.push(`${label}: requestBody application/json missing example`);
+      }
+
+      const responses = (op.responses ?? {}) as Record<string, { content?: JsonRecord }>;
+      for (const [status, response] of Object.entries(responses)) {
+        const resMedia = response?.content?.['application/json'];
+        if (resMedia !== undefined && getJsonExample(doc, resMedia) === undefined) {
+          violations.push(`${label} ${status}: response application/json missing example`);
+        }
+      }
+    }
+  }
+
+  return violations;
 }
 
 async function createOpenApiTestApp(env: NodeJS.ProcessEnv): Promise<{
@@ -226,5 +298,42 @@ describe('OpenAPI and Swagger UI', () => {
       message:    expect.any(String),
       errors:     expect.any(Array),
     });
+  });
+
+  it('matches openapi/openapi.json byte-for-byte with zero dangling refs and full documentation', () => {
+    const liveDoc    = buildOpenApiDocument(devApp) as unknown as OpenApiDoc;
+    const serialized = serializeOpenApiDocument(liveDoc as unknown as Parameters<typeof serializeOpenApiDocument>[0]);
+    const specPath   = resolve(process.cwd(), 'openapi', 'openapi.json');
+    const diskText   = readFileSync(specPath, 'utf8');
+
+    expect(diskText).toBe(serialized);
+    expect(collectDanglingRefs(liveDoc)).toEqual([]);
+    expect(collectOpenApiQualityViolations(liveDoc)).toEqual([]);
+  });
+
+  it('flags operations missing description or JSON response example in the quality gate', () => {
+    const incompleteDoc: OpenApiDoc = {
+      openapi:    '3.1.0',
+      info:       { title: 'Test', description: 'Test' },
+      servers:    [],
+      tags:       [],
+      components: { securitySchemes: {} },
+      paths:      {
+        '/items': {
+          get: {
+            operationId: 'listItems',
+            tags:        ['Items'],
+            summary:     'List items',
+            responses:   {
+              '200': { content: { 'application/json': { schema: { type: 'object' } } } },
+            },
+          },
+        },
+      },
+    };
+
+    const violations = collectOpenApiQualityViolations(incompleteDoc);
+    expect(violations).toContain('GET /items: missing description');
+    expect(violations).toContain('GET /items 200: response application/json missing example');
   });
 });

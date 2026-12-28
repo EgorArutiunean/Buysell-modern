@@ -4,6 +4,7 @@ BuySell Modern is a warehouse and accounting application being rewritten with Ne
 
 - [Rewrite requirements and diagrams](docs/rewrite/)
 - [Local database setup and verification](docs/local-database.md)
+- [OpenAPI and Swagger guide](docs/openapi.md) (`openapi/openapi.json` and `/api/docs`)
 - [MCP server design proposal](docs/mcp-server.md)
 - [Shared permissions standard](docs/rewrite/permissions-standard.md)
 - [Shared entity code standard](docs/rewrite/entity-codes-standard.md)
@@ -20,7 +21,8 @@ Copy `.env.example` to `.env` and fill in your local `DATABASE_URL` password fro
 ```sh
 npm install
 npm run prisma:generate
-npm run start:dev   # serves GET /health on PORT (default 3000)
+npm run start:dev   # serves GET /health and Swagger UI at /api/docs on PORT (default 3000)
+npm run openapi:generate  # refreshes openapi/openapi.json offline without PostgreSQL
 npm test            # runs integration and harness tests against local PostgreSQL and Mailpit
 ```
 
