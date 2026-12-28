@@ -40,7 +40,7 @@ export const RegisteredUserSchema = z
   .object({
     id:              z.string().describe('Internal numeric user ID serialized as a decimal string.').meta({ example: '2' }),
     code:            z.string().describe('Generated unique user code with the US prefix.').meta({ example: 'US000001' }),
-    email:           z.string().describe('Normalized lowercase email address.').meta({ format: 'email', example: 'lena@example.com' }),
+    email:           z.email().describe('Normalized lowercase email address.').meta({ example: 'lena@example.com' }),
     isActive:        z.boolean().describe('Account activation flag; defaults to true on registration.').meta({ example: true }),
     emailVerifiedAt: z.null().describe('UTC ISO-8601 verification timestamp; always null until the email link is confirmed.').meta({ example: null }),
   })
@@ -78,5 +78,3 @@ export class RegisterRequestDto extends createZodDto(RegisterRequestSchema) {}
  * OpenAPI and serialization DTO for POST /api/auth/register responses.
  */
 export class RegistrationResponseDto extends createZodDto(RegistrationResponseSchema) {}
-
-export type RegistrationResponse = z.infer<typeof RegistrationResponseSchema>;

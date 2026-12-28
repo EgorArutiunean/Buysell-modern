@@ -23,10 +23,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthDegradedResponse"
-                },
-                "example": {
-                  "status": "error",
-                  "database": "down"
                 }
               }
             }
@@ -70,19 +66,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "statusCode": 400,
-                  "message": "Validation failed",
-                  "errors": [
-                    {
-                      "code": "too_small",
-                      "path": [
-                        "password"
-                      ],
-                      "message": "Too small: expected string to have >=8 characters"
-                    }
-                  ]
                 }
               }
             }
@@ -148,14 +131,12 @@
           "status": {
             "type": "string",
             "const": "ok",
-            "description": "Overall API status indicator.",
-            "example": "ok"
+            "description": "Overall API status indicator."
           },
           "database": {
             "type": "string",
             "const": "up",
-            "description": "PostgreSQL connectivity status indicator.",
-            "example": "up"
+            "description": "PostgreSQL connectivity status indicator."
           }
         },
         "required": [
@@ -175,14 +156,12 @@
           "status": {
             "type": "string",
             "const": "error",
-            "description": "Overall API status indicator.",
-            "example": "error"
+            "description": "Overall API status indicator."
           },
           "database": {
             "type": "string",
             "const": "down",
-            "description": "PostgreSQL connectivity status indicator.",
-            "example": "down"
+            "description": "PostgreSQL connectivity status indicator."
           }
         },
         "required": [
@@ -248,8 +227,9 @@
               },
               "email": {
                 "type": "string",
-                "description": "Normalized lowercase email address.",
                 "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                "description": "Normalized lowercase email address.",
                 "example": "lena@example.com"
               },
               "isActive": {

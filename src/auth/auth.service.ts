@@ -5,10 +5,8 @@ import { Prisma } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActionTokenService } from './action-token.service';
-import { RegisterRequestDto, RegistrationResponse } from './auth.dto';
+import { RegisterRequestDto, RegistrationResponseDto } from './auth.dto';
 import { PasswordService } from './password.service';
-
-export type { RegistrationResponse } from './auth.dto';
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -31,13 +29,12 @@ export class AuthService {
    * Creates one unverified active user, hashes the password with Argon2id, stores a
    * single-use verification token hash, and emails the confirmation link.
    */
-  async register(input: RegisterRequestDto): Promise<RegistrationResponse> {
-    const email    = input.email.trim().toLowerCase();
-    // Preserve password characters verbatim so leading/trailing spaces remain valid.
-    const password = input.password;
+  async register(input: RegisterRequestDto): Promise<RegistrationResponseDto> {
+    const email = input.email.toLowerCase();
 
     // Hash before opening the DB transaction so slow CPU work never holds a pool connection.
-    const passwordHash = await this.passwords.hash(password);
+    // Pass password verbatim so leading/trailing spaces remain valid.
+    const passwordHash = await this.passwords.hash(input.password);
     const created      = await this.createUnverifiedUser(email, passwordHash);
 
     const baseUrl         = (process.env.APP_BASE_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '');

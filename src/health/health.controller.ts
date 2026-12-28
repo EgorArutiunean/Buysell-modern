@@ -30,7 +30,6 @@ export class HealthController {
   @ApiServiceUnavailableResponse({
     description: 'PostgreSQL is unreachable.',
     type:        HealthDegradedResponseDto,
-    example:     { status: 'error', database: 'down' },
   })
   async check(): Promise<HealthOkResponseDto> {
     try {

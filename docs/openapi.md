@@ -34,7 +34,7 @@ When adding or changing an HTTP endpoint or DTO:
      - `summary`: short imperative title.
      - `description`: behavioral rules, side effects, normalization, auth requirements, and cookie behavior that types alone cannot show.
    - Document success responses with `@ZodResponse({ status, description, type: ResponseDto })`.
-   - Document every realistic error response (`400`, `401`, `403`, `404`, `409`, `503`) with `@Api*Response({ description, type: ErrorResponseDto, example: ... })` matching the actual runtime JSON body (for `400` Zod failures, include the `errors[]` issue list).
+   - Document every realistic error response (`400`, `401`, `403`, `404`, `409`, `503`) with `@Api*Response({ description, type: ErrorResponseDto })`. Default `400` validation responses inherit `ErrorResponseDto`'s `errors[]` example automatically; add an inline `example` only when overriding it for other status codes (such as `401`, `403`, `404`, or `409`).
 3. **Verify and regenerate:**
    - Run `DATABASE_URL="" npm run openapi:generate` to update `openapi/openapi.json`.
    - Run `npm run openapi:check` and `npm test`. The automated quality gate in `test/openapi.spec.ts` fails if:

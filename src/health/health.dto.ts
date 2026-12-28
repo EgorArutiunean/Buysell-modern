@@ -6,8 +6,8 @@ import { z } from 'zod';
  */
 export const HealthOkResponseSchema = z
   .object({
-    status:   z.literal('ok').describe('Overall API status indicator.').meta({ example: 'ok' }),
-    database: z.literal('up').describe('PostgreSQL connectivity status indicator.').meta({ example: 'up' }),
+    status:   z.literal('ok').describe('Overall API status indicator.'),
+    database: z.literal('up').describe('PostgreSQL connectivity status indicator.'),
   })
   .describe('Successful health check payload.')
   .meta({
@@ -20,8 +20,8 @@ export const HealthOkResponseSchema = z
  */
 export const HealthDegradedResponseSchema = z
   .object({
-    status:   z.literal('error').describe('Overall API status indicator.').meta({ example: 'error' }),
-    database: z.literal('down').describe('PostgreSQL connectivity status indicator.').meta({ example: 'down' }),
+    status:   z.literal('error').describe('Overall API status indicator.'),
+    database: z.literal('down').describe('PostgreSQL connectivity status indicator.'),
   })
   .describe('Degraded health check payload when the database check fails.')
   .meta({

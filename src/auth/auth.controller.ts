@@ -38,17 +38,6 @@ export class AuthController {
   @ApiBadRequestResponse({
     description: 'Invalid request body, malformed email, password out of range, or unexpected fields.',
     type:        ErrorResponseDto,
-    example:     {
-      statusCode: 400,
-      message:    'Validation failed',
-      errors:     [
-        {
-          code:    'too_small',
-          path:    ['password'],
-          message: 'Too small: expected string to have >=8 characters',
-        },
-      ],
-    },
   })
   @ApiConflictResponse({
     description: 'An account with this email already exists.',
