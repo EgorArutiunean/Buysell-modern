@@ -1,9 +1,10 @@
 # Continuous Integration workflow for BuySell Modern.
-# Runs three parallel jobs on every PR targeting main and every push to main:
-#   1. static   — fast static checks, NestJS build, and OpenAPI verification (no Docker services)
-#   2. test     — Prisma migrations, schema/migration drift check, and Jest tests against temporary
-#                 PostgreSQL 17 and Mailpit containers (no external services or secrets)
-#   3. security — full-history Gitleaks secret scan and tracked forbidden-file guard
+# Runs on every PR targeting main and every push to main:
+#   - changes  — detects whether non-documentation files changed (docs-only PRs skip static & test)
+#   - static   — fast static checks, NestJS build, and OpenAPI verification (no Docker services)
+#   - test     — Prisma migrations, schema/migration drift check, and Jest tests against temporary
+#                PostgreSQL 17 and Mailpit containers (no external services or secrets)
+#   - security — full-history Gitleaks secret scan and tracked forbidden-file guard (always runs)
 name: CI
 
 # Run automatically on pull requests targeting main and whenever commits land on main.
@@ -32,10 +33,57 @@ env:
   SMTP_PORT:    1025
 
 jobs:
+  # Fast path filter using git diff (needs only contents: read, no extra permissions).
+  # Pushes to main always run full CI; PRs touching only docs/** or *.md skip static and test.
+  changes:
+    name:    Detect code vs. docs-only changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+
+    steps:
+      # Fetch depth 2 on PRs so HEAD^1 (base) and HEAD (merge commit) are both available.
+      - name: Checkout PR merge commit
+        if:   github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check whether non-documentation files changed
+        id:   filter
+        run:  |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Non-PR event: running full CI."
+            exit 0
+          fi
+
+          if ! git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "No PR merge parent found: defaulting to full CI."
+            exit 0
+          fi
+
+          changed_code=$(
+            git diff --name-only HEAD^1 HEAD \
+              | grep -vE '^(docs/|.*\.md$)' \
+              || true
+          )
+          if [ -n "$changed_code" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Non-documentation changes detected:"
+            echo "$changed_code"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only PR: skipping static and test jobs."
+          fi
+
   # Fast feedback job with no Docker containers: catches schema, lint, type, build,
   # and OpenAPI drift issues without waiting for database/mail containers to start.
   static:
     name:    Static checks, build, and OpenAPI
+    needs:   changes
+    if:      needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -69,22 +117,25 @@ jobs:
       - name: Build NestJS application
         run:  npm run build
 
-      # Fails if DTOs/controllers changed without regenerating openapi/openapi.json.
+      # Run the OpenAPI checker directly against dist/ to avoid rebuilding NestJS twice
+      # (npm run openapi:check runs `npm run build` internally before the same check).
       - name: Verify OpenAPI specification is up to date
-        run:  npm run openapi:check
+        run:  node dist/openapi/generate.js --check
 
   # Container-backed job that applies committed migrations, checks for schema/migration drift,
   # and executes the full Jest unit and integration test suite.
   test:
     name:    Database migrations, drift check, and Jest tests
+    needs:   changes
+    if:      needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     # Temporary Docker services spun up only for the lifetime of this job.
     services:
-      # Ephemeral PostgreSQL 17 database matching local development.
-      # Docker waits for pg_isready to succeed before running job steps.
+      # Ephemeral PostgreSQL 17 (Alpine) database matching local Postgres 17 with faster pulls
+      # and a 2-second healthcheck poll interval so startup does not wait 10s between retries.
       postgres:
-        image:   postgres:17
+        image:   postgres:17-alpine
         env:
           POSTGRES_USER:     postgres
           POSTGRES_PASSWORD: postgres
@@ -93,9 +144,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd="pg_isready -U postgres -d buysell_test"
-          --health-interval=10s
+          --health-interval=2s
           --health-timeout=5s
-          --health-retries=5
+          --health-retries=15
 
       # Ephemeral fake mail server that catches emails sent during integration tests.
       # Port 8025 serves the HTTP API/UI used by tests; port 1025 receives SMTP mail.
@@ -147,6 +198,7 @@ jobs:
         run:  npm test
 
   # Fast security job scanning full git history and blocking forbidden tracked files.
+  # Runs on every PR (including docs-only PRs) so credentials pasted in docs are still caught.
   security:
     name:    Scan for secrets and forbidden files
     runs-on: ubuntu-latest
