@@ -35,7 +35,7 @@ assignees: ''
 
 ## Scope
 
-<!-- List concrete deliverables for one focused PR (within docs/development.md's 400-line diff limit). -->
+<!-- List concrete deliverables for one focused PR (within docs/development.md's 750-line diff limit). -->
 
 - 
 
