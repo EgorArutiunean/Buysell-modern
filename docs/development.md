@@ -1,6 +1,7 @@
 # Development rules
 
 - Keep NestJS controllers focused on HTTP requests and responses. Enforce permissions on the server and put business rules in services. React handles input and display.
+- Write clear, plain-English comments that explain **why**: add a short purpose summary on exported controllers, services, and helpers, and inline comments for business rules, security invariants, and non-obvious edge cases. Avoid narrating obvious syntax line by line.
 - Use exact decimals for money. Keep related stock, payment, and audit writes in one database transaction when they must succeed together.
 - Commit a migration for each database schema change. Use synthetic data for development and tests. Keep credentials, production backups, and legacy database files out of Git.
 
@@ -18,7 +19,7 @@ For features and bug fixes, follow the [test-driven development guide](testing.m
 | --- | ---: | ---: |
 | Source file | 300 lines or fewer | 500 lines |
 | Function or method | 30 lines or fewer | 80 lines |
-| Pull request | 200 changed lines or fewer | 400 changed lines |
+| Pull request | 300 changed lines or fewer | 750 changed lines |
 
 Count additions and deletions together across the final pull request diff. Replacing one line counts as two changes. Keep each pull request focused on one change.
 
@@ -31,7 +32,7 @@ Exclude the following from all three limits.
 
 Handwritten tests and migrations count. Source code, scripts and configuration still count even though they are stored as text.
 
-For example, a pull request that adds 250 lines of code, deletes 150 lines of code and updates 600 lines of Markdown counts as 400 changed lines. It meets the limit.
+For example, a pull request that adds 500 lines of code, deletes 250 lines of code and updates 600 lines of Markdown counts as 750 changed lines. It meets the limit.
 
 ## Commits and pull requests
 
