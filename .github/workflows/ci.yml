@@ -1,9 +1,9 @@
 # Continuous Integration workflow for BuySell Modern.
-# Runs static checks, builds the NestJS app, verifies the OpenAPI spec, applies
-# Prisma migrations, and executes the Jest test suite against temporary
-# PostgreSQL 17 and Mailpit containers (no external services or secrets).
-# A parallel job scans git history with Gitleaks and blocks tracked .env or
-# legacy InterBase database/export files.
+# Runs three parallel jobs on every PR targeting main and every push to main:
+#   1. static   — fast static checks, NestJS build, and OpenAPI verification (no Docker services)
+#   2. test     — Prisma migrations, schema/migration drift check, and Jest tests against temporary
+#                 PostgreSQL 17 and Mailpit containers (no external services or secrets)
+#   3. security — full-history Gitleaks secret scan and tracked forbidden-file guard
 name: CI
 
 # Run automatically on pull requests targeting main and whenever commits land on main.
@@ -23,7 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 # Ephemeral CI-only connection settings pointing at the temporary service containers
-# started below (never uses real or hosted Supabase credentials).
+# started in the test job (also satisfies prisma.config.ts during offline static steps;
+# never uses real or hosted Supabase credentials).
 env:
   DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buysell_test
   MAILPIT_URL:  http://127.0.0.1:8025
@@ -31,8 +32,51 @@ env:
   SMTP_PORT:    1025
 
 jobs:
-  verify:
-    name:    Verify NestJS app, Prisma migrations, OpenAPI, and tests
+  # Fast feedback job with no Docker containers: catches schema, lint, type, build,
+  # and OpenAPI drift issues without waiting for database/mail containers to start.
+  static:
+    name:    Static checks, build, and OpenAPI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache:        npm
+
+      # Clean install directly from package-lock.json for reproducible builds.
+      - name: Install dependencies (npm ci)
+        run:  npm ci
+
+      # Validate Prisma syntax and generate client types required by TypeScript and NestJS build.
+      - name: Validate Prisma schema
+        run:  npx prisma validate
+
+      - name: Generate Prisma client
+        run:  npm run prisma:generate
+
+      # Run static analysis, compilation, and offline OpenAPI contract verification.
+      - name: Lint code with ESLint
+        run:  npm run lint
+
+      - name: Typecheck with TypeScript
+        run:  npm run typecheck
+
+      - name: Build NestJS application
+        run:  npm run build
+
+      # Fails if DTOs/controllers changed without regenerating openapi/openapi.json.
+      - name: Verify OpenAPI specification is up to date
+        run:  npm run openapi:check
+
+  # Container-backed job that applies committed migrations, checks for schema/migration drift,
+  # and executes the full Jest unit and integration test suite.
+  test:
+    name:    Database migrations, drift check, and Jest tests
     runs-on: ubuntu-latest
 
     # Temporary Docker services spun up only for the lifetime of this job.
@@ -62,7 +106,6 @@ jobs:
           - 1025:1025
 
     steps:
-      # 1. Fetch source code and set up the Node.js 24 toolchain with npm caching.
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -72,14 +115,10 @@ jobs:
           node-version: 24
           cache:        npm
 
-      # Clean install directly from package-lock.json for reproducible builds.
       - name: Install dependencies (npm ci)
         run:  npm ci
 
-      # 2. Validate schema, generate Prisma client, apply migrations, and check for drift.
-      - name: Validate Prisma schema
-        run:  npx prisma validate
-
+      # Generate Prisma client types needed by Jest/ts-jest, then migrate the fresh CI database.
       - name: Generate Prisma client
         run:  npm run prisma:generate
 
@@ -91,21 +130,7 @@ jobs:
       - name: Check Prisma schema and migration drift
         run:  npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
-      # 3. Run fast static, compilation, and API contract checks.
-      - name: Lint code with ESLint
-        run:  npm run lint
-
-      - name: Typecheck with TypeScript
-        run:  npm run typecheck
-
-      - name: Build NestJS application
-        run:  npm run build
-
-      # Fails if DTOs/controllers changed without regenerating openapi/openapi.json.
-      - name: Verify OpenAPI specification is up to date
-        run:  npm run openapi:check
-
-      # 4. Confirm Mailpit's HTTP API is accepting requests before running integration tests.
+      # Confirm Mailpit's HTTP API is accepting requests before running integration tests.
       - name: Wait for Mailpit HTTP API
         run:  |
           for i in $(seq 1 30); do
@@ -121,6 +146,7 @@ jobs:
       - name: Run Jest test suite
         run:  npm test
 
+  # Fast security job scanning full git history and blocking forbidden tracked files.
   security:
     name:    Scan for secrets and forbidden files
     runs-on: ubuntu-latest
