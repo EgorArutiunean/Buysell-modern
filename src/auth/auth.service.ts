@@ -7,11 +7,27 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ActionTokenService } from './action-token.service';
 import { PasswordService } from './password.service';
 
-const EMAIL_MAX_LENGTH    = 254;
-const PASSWORD_MIN_LENGTH = 8;
-const PASSWORD_MAX_LENGTH = 128;
-const EMAIL_PATTERN       = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ALLOWED_FIELDS      = new Set(['email', 'password']);
+const EMAIL_MAX_LENGTH     = 254;
+const PASSWORD_MIN_LENGTH  = 8;
+const PASSWORD_MAX_LENGTH  = 128;
+const LOCAL_PART_PATTERN   = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const TLD_PATTERN          = /^[a-z]{2,}$/;
+const ALLOWED_FIELDS       = new Set(['email', 'password']);
+
+// Accept one bare mailbox only; reject angle brackets, display names, lists, and bad dots.
+function isValidBareEmail(email: string): boolean {
+  if (!email || email.length > EMAIL_MAX_LENGTH) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (local.length < 1 || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return false;
+  }
+  if (!LOCAL_PART_PATTERN.test(local) || domain.length > 253 || !domain.includes('.')) return false;
+  const labels = domain.split('.');
+  return labels.every((label) => DOMAIN_LABEL_PATTERN.test(label)) && TLD_PATTERN.test(labels[labels.length - 1]);
+}
 
 export interface RegistrationInput {
   email:    string;
@@ -45,7 +61,7 @@ function validateRegistrationInput(body: unknown): RegistrationInput {
   }
 
   const email = record.email.trim().toLowerCase();
-  if (!email || email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) {
+  if (!isValidBareEmail(email)) {
     throw new BadRequestException('Provide a valid email address.');
   }
 
@@ -101,13 +117,7 @@ export class AuthService {
 
     return {
       message: 'Check your email to confirm your account.',
-      user:    {
-        id:              created.user.id.toString(),
-        code:            created.user.code,
-        email:           created.user.email,
-        isActive:        created.user.isActive,
-        emailVerifiedAt: null,
-      },
+      user:    { id: created.user.id.toString(), code: created.user.code, email: created.user.email, isActive: created.user.isActive, emailVerifiedAt: null },
     };
   }
 
@@ -123,19 +133,8 @@ export class AuthService {
         const code = await nextUserCode(tx);
         const user = await tx.user.create({
           data: {
-            code,
-            name:            null,
-            email,
-            emailVerifiedAt: null,
-            isActive:        true,
-            createdAt:       now,
-            updatedAt:       now,
-            password:        {
-              create: {
-                passwordHash,
-                passwordChangedAt: now,
-              },
-            },
+            code, name: null, email, emailVerifiedAt: null, isActive: true, createdAt: now, updatedAt: now,
+            password: { create: { passwordHash, passwordChangedAt: now } },
           },
         });
 

@@ -30,9 +30,7 @@ describe('POST /api/auth/register', () => {
     actionTokens = ctx.app.get(ActionTokenService);
   });
 
-  afterAll(async () => {
-    await ctx.close();
-  });
+  afterAll(async () => { await ctx.close(); });
 
   beforeEach(async () => {
     ctx.clock.set(INITIAL_TIME);
@@ -52,14 +50,9 @@ describe('POST /api/auth/register', () => {
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(res.body).toEqual({
       message: 'Check your email to confirm your account.',
-      user:    {
-        id:              '1',
-        code:            'US000001',
-        email:           'lena@example.com',
-        isActive:        true,
-        emailVerifiedAt: null,
-      },
+      user:    { id: '2', code: 'US000001', email: 'lena@example.com', isActive: true, emailVerifiedAt: null },
     });
+    expect(await prisma.user.findUnique({ where: { id: 1n } })).toBeNull();
 
     const user = await prisma.user.findUnique({
       where:   { email: 'lena@example.com' },
@@ -113,6 +106,11 @@ describe('POST /api/auth/register', () => {
     const cases = [
       { password: 'valid password' },
       { email: 'not-an-email', password: 'valid password' },
+      { email: '<lena@example.com>', password: 'valid password' },
+      { email: 'lena@example.com,other@example.com', password: 'valid password' },
+      { email: 'lena..a@example.com', password: 'valid password' },
+      { email: '.lena@example.com', password: 'valid password' },
+      { email: 'lena@example..com', password: 'valid password' },
       { email: 'lena@example.com' },
       { email: 'lena@example.com', password: 'short' },
       { email: 'lena@example.com', password: 'a'.repeat(129) },

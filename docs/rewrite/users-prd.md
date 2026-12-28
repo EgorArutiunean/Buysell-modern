@@ -14,7 +14,7 @@ postponed to a later version.
 
 | Field | Proposed type | Notes |
 | --- | --- | --- |
-| `id` | bigint identity | Internal key; never reused. |
+| `id` | bigint identity | Internal key; never reused. Starts at `2` so ID `1` stays reserved for the future one-time `admin-tools` [first-administrator bootstrap](permissions-standard.md#initial-roles-and-first-administrator); gating ordinary registration on bootstrap completion waits until `admin-tools` is built. |
 | `code` | text | Generated US code under the [entity code standard](entity-codes-standard.md). |
 | `name` | text | Optional at email registration; person's displayed name when available. |
 | `email` | text | Required; stored lowercase and unique regardless of capitalization. Contact address and possible login. |
