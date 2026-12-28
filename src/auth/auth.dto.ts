@@ -1,43 +1,22 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-const EMAIL_MAX_LENGTH     = 254;
-const PASSWORD_MIN_LENGTH  = 8;
-const PASSWORD_MAX_LENGTH  = 128;
-const LOCAL_PART_PATTERN   = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
-const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const TLD_PATTERN          = /^[a-z]{2,}$/;
-
-/**
- * Accepts one bare mailbox address only; rejects angle brackets, display names,
- * comma-separated lists, and malformed dot placement.
- */
-export function isValidBareEmail(email: string): boolean {
-  if (!email || email.length > EMAIL_MAX_LENGTH) return false;
-  const parts = email.split('@');
-  if (parts.length !== 2) return false;
-  const [local, domain] = parts;
-  if (local.length < 1 || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
-    return false;
-  }
-  if (!LOCAL_PART_PATTERN.test(local) || domain.length > 253 || !domain.includes('.')) return false;
-  const labels = domain.split('.');
-  return labels.every((label) => DOMAIN_LABEL_PATTERN.test(label)) && TLD_PATTERN.test(labels[labels.length - 1]);
-}
+const EMAIL_MAX_LENGTH    = 254;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 128;
 
 /**
  * Strict request payload for email-and-password registration.
  * Keeps `email` untransformed so JSON Schema input/output stays clean; AuthService
- * normalizes it with trim().toLowerCase(). Preserves `password` whitespace verbatim.
+ * normalizes it to lowercase. Preserves `password` whitespace verbatim.
  */
 export const RegisterRequestSchema = z
   .strictObject({
     email: z
-      .string()
+      .email('Provide a valid email address.')
       .max(EMAIL_MAX_LENGTH)
-      .refine((value) => isValidBareEmail(value.trim().toLowerCase()), 'Provide a valid email address.')
-      .describe('Bare email address for the new account (normalized with trim + lowercase on save).')
-      .meta({ format: 'email', example: 'lena@example.com' }),
+      .describe('Bare email address for the new account (stored lowercase).')
+      .meta({ example: 'lena@example.com' }),
     password: z
       .string()
       .min(PASSWORD_MIN_LENGTH)

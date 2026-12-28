@@ -26,7 +26,7 @@ export class AuthController {
     summary:     'Register a user account with email and password',
     description:
       'Creates an unverified active account and emails a single-use verification link. ' +
-      'Normalizes email with trim + lowercase and accepts only one bare mailbox (no display names, angle brackets, or lists). ' +
+      'Normalizes email to lowercase and accepts only one bare mailbox (no display names, angle brackets, or lists). ' +
       'Requires a password between 8 and 128 characters and preserves leading/trailing whitespace verbatim. ' +
       'Rejects unexpected JSON properties. Intentionally sets no `Set-Cookie` header; the caller remains signed out until email confirmation and explicit sign-in.',
   })
