@@ -1,8 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { Test } from '@nestjs/testing';
+import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
-import { PrismaService } from '../prisma/prisma.service';
 import { buildOpenApiDocument, serializeOpenApiDocument } from './openapi.document';
 
 const OUTPUT_PATH = resolve(process.cwd(), 'openapi', 'openapi.json');
@@ -12,15 +11,8 @@ const OUTPUT_PATH = resolve(process.cwd(), 'openapi', 'openapi.json');
  */
 async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
-  // Stub PrismaService and skip app.init() so spec export works without .env or a database.
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  })
-    .overrideProvider(PrismaService)
-    .useValue({})
-    .compile();
-
-  const app = moduleRef.createNestApplication();
+  // Skip app.init() so lifecycle hooks (including PrismaService.$connect) never run.
+  const app = await NestFactory.create(AppModule, { logger: false });
   try {
     const document   = buildOpenApiDocument(app);
     const serialized = serializeOpenApiDocument(document);
