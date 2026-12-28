@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
-import { CLOCK, SystemClock } from './clock/clock';
+import { AuthModule } from './auth/auth.module';
+import { ClockModule } from './clock/clock.module';
 import { HealthController } from './health/health.controller';
+import { MailModule } from './mail/mail.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
-  imports:     [PrismaModule],
+  imports:     [PrismaModule, ClockModule, MailModule, AuthModule],
   controllers: [HealthController],
-  providers:   [{ provide: CLOCK, useClass: SystemClock }],
-  exports:     [CLOCK],
 })
 export class AppModule {}

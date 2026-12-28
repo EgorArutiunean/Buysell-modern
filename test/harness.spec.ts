@@ -47,9 +47,9 @@ describe('Test harness', () => {
   it('isolates cookies between two independent browser agents', async () => {
     const browserA = ctx.createAgent();
     const browserB = ctx.createAgent();
-    await browserA.get('/test-cookie/set/ana').expect(200);
+    await browserA.get('/test-cookie/set/lena').expect(200);
     await browserB.get('/test-cookie/set/bob').expect(200);
-    expect((await browserA.get('/test-cookie/echo').expect(200)).body).toEqual({ cookie: 'session=ana' });
+    expect((await browserA.get('/test-cookie/echo').expect(200)).body).toEqual({ cookie: 'session=lena' });
     expect((await browserB.get('/test-cookie/echo').expect(200)).body).toEqual({ cookie: 'session=bob' });
   });
 });
