@@ -1,0 +1,31 @@
+# Automated weekly dependency update pull requests via Dependabot.
+# Groups non-breaking minor/patch updates to keep PR noise low while leaving
+# major version upgrades as separate pull requests for explicit review.
+version: 2
+
+updates:
+  # Node.js / NestJS / Prisma dependencies declared in package.json and package-lock.json.
+  - package-ecosystem:        npm
+    directory:                /
+    schedule:
+      interval: weekly
+      day:      monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # GitHub Actions referenced in .github/workflows/ (keeps actions on supported Node runtimes).
+  - package-ecosystem:        github-actions
+    directory:                /
+    schedule:
+      interval: weekly
+      day:      monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
