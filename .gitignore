@@ -29,3 +29,10 @@ supabase/.env.*
 node_modules/
 dist/
 src/generated/prisma/
+
+# Python bytecode caches
+__pycache__/
+*.py[cod]
+
+# macOS metadata
+.DS_Store
