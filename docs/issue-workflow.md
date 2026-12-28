@@ -2,7 +2,7 @@
 
 This guide defines a tool-agnostic workflow for organizing GitHub issues, dependencies, and branches. It applies equally to developers and autonomous coding agents so any tool can pick up approved work safely without branching from stale code or colliding with active work.
 
-For commit messages, the pull request template, reviewer defaults, and the 400-line PR diff limit, follow the [development rules](development.md).
+For commit messages, the pull request template, reviewer defaults, and the 750-line PR diff limit, follow the [development rules](development.md).
 
 ## Workflow labels
 
@@ -22,7 +22,7 @@ Create these four labels in the repository before templates or pollers rely on t
 Use an `epic` issue when a goal spans multiple pull requests or needs shared decisions recorded in one place.
 
 - **Parent (`epic`):** Holds the overall goal, agreed decisions, internal and external doc links, and an ordered checklist of sub-issues (`- [ ] #<N>`), linked via GitHub's native **Sub-issues** feature. Close the epic only after every sub-issue has been merged into `main`.
-- **Sub-issue:** Maps to **one focused PR** within the 400-line diff limit in [development rules](development.md). State `Parent: #<epic>` (if part of an epic) and `Depends on: #<N>` (or `None`), and also link prerequisites using GitHub's native **Blocked by** dependency when applicable.
+- **Sub-issue:** Maps to **one focused PR** within the 750-line diff limit in [development rules](development.md). State `Parent: #<epic>` (if part of an epic) and `Depends on: #<N>` (or `None`), and also link prerequisites using GitHub's native **Blocked by** dependency when applicable.
 
 GitHub's native sub-issues and *Blocked by* dependencies are supported on this repository (and pair with the plain-text `Parent:` / `Depends on:` lines so both humans and CLI-based agents see the same state). We use an `epic` **label** rather than a custom Issue Type because custom issue types require a GitHub Organization.
 
