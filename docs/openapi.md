@@ -14,7 +14,7 @@ BuySell Modern publishes an **OpenAPI 3.1.0** contract generated directly from t
 
 Swagger UI and `/api/docs-json` are enabled automatically when `NODE_ENV !== 'production'` and disabled by default when `NODE_ENV === 'production'`. Override explicitly with `SWAGGER_ENABLED=true` or `SWAGGER_ENABLED=false` (see `.env.example`).
 
-Both live docs and offline export run through `src/openapi/openapi.document.ts`, which calls `cleanupOpenApiDoc(doc, { version: '3.1' })` so Zod v4 JSON Schemas, `$ref` components, `const` literals, and nullability conform to OpenAPI 3.1.0.
+Both live docs and offline export run through `src/openapi/openapi.document.ts`, which calls `cleanupOpenApiDoc(doc, { version: '3.1' })` so Zod v4 JSON Schemas, `$ref` components, `const` literals, and nullability conform to OpenAPI 3.1.0. Because offline export skips `app.init()`, keep external connections (PostgreSQL, SMTP, Redis) in `onModuleInit()` rather than inside provider constructors, and do not import `devDependencies` (such as `@nestjs/testing`) in `src/`.
 
 ## Backend checklist (for developers and AI agents)
 
@@ -23,9 +23,10 @@ When adding or changing an HTTP endpoint or DTO:
 1. **Define request and response shapes in Zod v4 (`*.dto.ts`):**
    - Prefer Zod's built-in validators and string formats (for example `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`, `.min()`, `.max()`) over custom regexes or handwritten validation helpers so constraints stay standard and emit JSON Schema `format`/`pattern` metadata automatically.
    - Use `z.strictObject(...)` on request bodies so unexpected fields are rejected with `400 Bad Request`.
-   - Avoid `.transform()` inside request schemas so JSON Schema input/output shapes stay symmetric. Perform normalization (such as `email.trim().toLowerCase()`) in the service, and validate the normalized value inside `.refine(...)`.
+   - Avoid `.transform()` inside request schemas so JSON Schema input/output shapes stay symmetric. Perform post-validation normalization (such as `email.toLowerCase()`) in the service.
    - Add `.describe('...')` to every schema and field to explain business meaning, formats, and edge cases (for example, preserved password whitespace or UTC ISO-8601 timestamps).
-   - Add realistic synthetic examples with `.meta({ id: '...', example: ... })` on top-level schemas and `.meta({ example: ... })` on fields. Never use real customer data or generic `"string"` placeholders.
+   - Add realistic synthetic examples with `.meta({ id: '...', example: ... })` on top-level schemas and `.meta({ example: ... })` on fields. Never use real customer data or generic `"string"` placeholders. Per-field `.meta({ example })` can be skipped on `z.literal(...)` or `z.null()` fields when the parent schema already defines a full object example.
+   - `ZodValidationPipe` runs at the HTTP boundary; any future non-HTTP caller (such as an MCP tool or background job) should parse inputs with the same Zod schema before calling a service method directly.
    - Wrap schemas with `createZodDto(Schema)` from `nestjs-zod`.
 2. **Annotate the controller thoroughly:**
    - Group routes with `@ApiTags('...')` and add matching tag descriptions in `src/openapi/openapi.document.ts` when introducing a new tag.
@@ -34,7 +35,7 @@ When adding or changing an HTTP endpoint or DTO:
      - `summary`: short imperative title.
      - `description`: behavioral rules, side effects, normalization, auth requirements, and cookie behavior that types alone cannot show.
    - Document success responses with `@ZodResponse({ status, description, type: ResponseDto })`.
-   - Document every realistic error response (`400`, `401`, `403`, `404`, `409`, `503`) with `@Api*Response({ description, type: ErrorResponseDto })`. Default `400` validation responses inherit `ErrorResponseDto`'s `errors[]` example automatically; add an inline `example` only when overriding it for other status codes (such as `401`, `403`, `404`, or `409`).
+   - Document every realistic error response (`400`, `401`, `403`, `404`, `409`, `503`) with `@Api*Response({ description, type: ErrorResponseDto })` (or a dedicated status DTO such as `HealthDegradedResponseDto` when an endpoint defines a custom payload). Default `400` validation responses inherit `ErrorResponseDto`'s `errors[]` example automatically; add an inline `example` only when overriding it for other status codes (such as `401`, `403`, `404`, or `409`).
 3. **Verify and regenerate:**
    - Run `DATABASE_URL="" npm run openapi:generate` to update `openapi/openapi.json`.
    - Run `npm run openapi:check` and `npm test`. The automated quality gate in `test/openapi.spec.ts` fails if:
