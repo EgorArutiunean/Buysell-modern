@@ -1,6 +1,7 @@
 # Development rules
 
 - Keep NestJS controllers focused on HTTP requests and responses. Enforce permissions on the server and put business rules in services. React handles input and display.
+- For HTTP DTOs, Swagger UI, request/response examples, and `openapi/openapi.json` generation, follow the [OpenAPI and Swagger guide](openapi.md).
 - Write clear, plain-English comments that explain **why**: add a short purpose summary on exported controllers, services, and helpers, and inline comments for business rules, security invariants, and non-obvious edge cases. Avoid narrating obvious syntax line by line.
 - Use exact decimals for money. Keep related stock, payment, and audit writes in one database transaction when they must succeed together.
 - Commit a migration for each database schema change. Use synthetic data for development and tests. Keep credentials, production backups, and legacy database files out of Git.
