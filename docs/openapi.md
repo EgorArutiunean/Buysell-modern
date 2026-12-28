@@ -21,6 +21,7 @@ Both live docs and offline export run through `src/openapi/openapi.document.ts`,
 When adding or changing an HTTP endpoint or DTO:
 
 1. **Define request and response shapes in Zod v4 (`*.dto.ts`):**
+   - Prefer Zod's built-in validators and string formats (for example `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`, `.min()`, `.max()`) over custom regexes or handwritten validation helpers so constraints stay standard and emit JSON Schema `format`/`pattern` metadata automatically.
    - Use `z.strictObject(...)` on request bodies so unexpected fields are rejected with `400 Bad Request`.
    - Avoid `.transform()` inside request schemas so JSON Schema input/output shapes stay symmetric. Perform normalization (such as `email.trim().toLowerCase()`) in the service, and validate the normalized value inside `.refine(...)`.
    - Add `.describe('...')` to every schema and field to explain business meaning, formats, and edge cases (for example, preserved password whitespace or UTC ISO-8601 timestamps).
