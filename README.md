@@ -13,6 +13,17 @@ BuySell Modern is a warehouse and accounting application being rewritten with Ne
 
 For local development on Linux, PostgreSQL and Mailpit run in project-specific Docker containers. Start them with `sh tools/start-local-stack.sh`; see the local database guide for prerequisites and network security checks.
 
+## NestJS app and tests
+
+Copy `.env.example` to `.env` and fill in your local `DATABASE_URL` password from `supabase status`, then run:
+
+```sh
+npm install
+npm run prisma:generate
+npm run start:dev   # serves GET /health on PORT (default 3000)
+npm test            # runs integration and harness tests against local PostgreSQL and Mailpit
+```
+
 ## Business domain references
 
 - [Target workflow and decision log](docs/domain-model/target-business-workflow.md) covers the flow of goods and cash and the decisions behind it.

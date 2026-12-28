@@ -1,15 +1,16 @@
 # Local database
 
-This repository uses Supabase only for the local PostgreSQL 17 database, SQL
-migrations, and local Mailpit for catching test emails. Supabase Auth,
-Storage, Realtime, Edge Functions, Studio, Analytics, and the PostgREST
-Data API are not used: the rewrite keeps its custom NestJS authentication
-([users PRD](rewrite/users-prd.md)) and Google Drive file storage
-([files PRD](rewrite/files-prd.md)).
+This repository uses Supabase only for the local PostgreSQL 17 database
+and local Mailpit for catching test emails. Prisma owns application schema
+migrations in `prisma/migrations/`; `supabase/migrations/` stays unused.
+Supabase Auth, Storage, Realtime, Edge Functions, Studio, Analytics, and the
+PostgREST Data API are not used: the rewrite keeps its custom NestJS
+authentication ([users PRD](rewrite/users-prd.md)) and Google Drive file
+storage ([files PRD](rewrite/files-prd.md)).
 
 ## Scope
 
-- Local PostgreSQL 17 (major version 17 in [supabase/config.toml](../supabase/config.toml)) with SQL migrations enabled in `supabase/migrations/`.
+- Local PostgreSQL 17 (major version 17 in [supabase/config.toml](../supabase/config.toml)). Application schema migrations live in `prisma/migrations/` and are managed by Prisma (`npm run prisma:migrate:deploy`); `supabase/migrations/` stays unused.
 - Local Mailpit for test emails, configured in `[local_smtp]` (web UI on `127.0.0.1:54324`, SMTP on `127.0.0.1:54325`). `[local_smtp]` is supported by Supabase CLI v2.108.0+ and v3.x; `[inbucket]` was removed in CLI v3.
 - Unused local services stay disabled in [supabase/config.toml](../supabase/config.toml): `[api]`, `[auth]`, `[storage]`, `[realtime]`, `[edge_runtime]`, `[studio]`, and `[analytics]` are `enabled = false`.
 
@@ -31,7 +32,8 @@ Data API are not used: the rewrite keeps its custom NestJS authentication
 - Copy `.env.example` to `.env` and replace `***` in the local `DATABASE_URL` with the database password in the `DB_URL` from `supabase status` (or copy that whole URL as `DATABASE_URL`).
 - Connect to PostgreSQL: `psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -c 'SELECT version();'` (password from `supabase status`; the result must report PostgreSQL 17.x).
 - Check Mailpit at `http://127.0.0.1:54324/`.
-- Reset the database to current migrations: `supabase db reset --network-id supabase_local_buysell-modern`. Warning: this discards all local data in the database.
+- Apply committed Prisma migrations to the local database: `npm run prisma:migrate:deploy`.
+- Reset the database to current migrations: `supabase db reset --network-id supabase_local_buysell-modern` clears local data; apply Prisma migrations afterward with `npm run prisma:migrate:deploy`. Warning: this discards all local data in the database.
 - When running `supabase db diff`, also pass `--network-id supabase_local_buysell-modern` so any temporary shadow database uses the project network.
 - Stop the local stack: `supabase stop`.
 - If `psql` is not installed, use the database container instead: `docker exec -it supabase_db_buysell-modern psql -U postgres -d postgres -c "SELECT version();"`
