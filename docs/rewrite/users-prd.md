@@ -122,16 +122,16 @@ in another table), and UK means a unique value.
   alone is insufficient.
 - `provider_metadata` is an optional JSON object for the linked account. Use
   SQL `NULL` when there is nothing to display. The only approved key is
-  `display_name` (text), for example `{"display_name": "Ana K."}`. Account
-  settings can show “Google · Ana K.” or simply “Google” when the name is
+  `display_name` (text), for example `{"display_name": "Lena K."}`. Account
+  settings can show “Google · Lena K.” or simply “Google” when the name is
   absent. Keep the Buy Modern profile name in `users.name`. Use the provider
   and its account ID for sign-in. Exclude passwords, tokens and raw provider
   responses from metadata.
 - Removing a sign-in method requires another usable method to remain. All
   methods share the user's account status and permissions.
 
-**Example.** Ana is user 42. Her external link is `(42, google, G123)`.
-If Buy Modern supports Yandex later, Ana can link `(42, yandex, Y456)` in
+**Example.** Lena is user 42. Her external link is `(42, google, G123)`.
+If Buy Modern supports Yandex later, Lena can link `(42, yandex, Y456)` in
 the same table. Both lookups return user 42. If she adds a password, its row
 also uses `user_id = 42`. Google is the only external provider in the first release.
 
@@ -147,7 +147,7 @@ is empty. Opening the link leaves it available. Completing the action and
 setting `used_at` happen in one database operation, so a link can succeed
 only once.
 
-For example, when Ana requests an email change, the verification row holds
+For example, when Lena requests an email change, the verification row holds
 her proposed address. Her current address stays in `users.email` until she
 confirms. On confirmation, update `users.email`, set `users.email_verified_at`
 and mark the link used together.
@@ -213,11 +213,11 @@ Unblocking sets the flag to true and requires a fresh sign-in.
 
 ### Agreed examples
 
-- Ana confirms her email on her phone and signs in on her laptop. A new browser requires no additional check. Later she signs in on her phone. Her dashboard shows both browsers and marks the phone as the current session when viewed there.
+- Lena confirms her email on her phone and signs in on her laptop. A new browser requires no additional check. Later she signs in on her phone. Her dashboard shows both browsers and marks the phone as the current session when viewed there.
 - Two laptops can both appear as “Chrome on Windows”. The dashboard shows their start and last-use times and marks the current session. Each row carries a distinct session identifier, separate from the browser secret. For self-service sign-out, the server verifies the selected session belongs to the caller and ends only that row.
-- Signing out on the laptop removes its entry. Ana can also end the laptop session from her phone. In either case the laptop’s next protected request requires sign-in and the phone still works. Choosing **Sign out of all devices** ends both if both are active.
-- Ana signs in at 8 AM. If she opens orders at 10:00 AM and 10:02 AM and then walks away, automatic dashboard refreshes do not extend her session and the eight-hour idle limit is reached at 6:02 PM. If she stays active throughout, she must sign in again at 11 PM. Activity on her phone does not extend her laptop session.
-- Blocking Ana ends both sessions immediately. Unblocking lets her sign in again. Neither old browser session regains access.
+- Signing out on the laptop removes its entry. Lena can also end the laptop session from her phone. In either case the laptop’s next protected request requires sign-in and the phone still works. Choosing **Sign out of all devices** ends both if both are active.
+- Lena signs in at 8 AM. If she opens orders at 10:00 AM and 10:02 AM and then walks away, automatic dashboard refreshes do not extend her session and the eight-hour idle limit is reached at 6:02 PM. If she stays active throughout, she must sign in again at 11 PM. Activity on her phone does not extend her laptop session.
+- Blocking Lena ends both sessions immediately. Unblocking lets her sign in again. Neither old browser session regains access.
 
 ## Sign-in and security
 
@@ -228,7 +228,7 @@ Unblocking sets the flag to true and requires a fresh sign-in.
   use the separate tables above. Never store a
   plain-text password.
 - For email-and-password registration, the person enters email and password only. The form offers Show password and has no confirmation-password field. The application creates the account and sends a verification link.
-  Completing verification sends Ana to the sign-in page with “Email confirmed. You can now sign in.” Both the registration browser and the browser used for confirmation remain signed out until an explicit sign-in. For Google registration,
+  Completing verification sends Lena to the sign-in page with “Email confirmed. You can now sign in.” Both the registration browser and the browser used for confirmation remain signed out until an explicit sign-in. For Google registration,
   accept the address as verified only if Google confirms it is verified;
   otherwise require verification through this application before sign-in.
   When Google supplies a name, copy it into `users.name` once. The person can
@@ -317,7 +317,7 @@ Return `{"sessions":[]}` only after successful authorization and lookup.
 Report an authorization error for missing, expired or revoked access, and
 a service error when the API cannot complete the lookup.
 
-**Proposed sign-out behavior.** Signing out of one browser ends that browser session. The user's other browsers and separately authorized MCP client keep working. Revoking MCP access ends that client's access. For example, after Ana signs out of Firefox, her authorized assistant can still list her Chrome session. This proposal covers ordinary sign-out only.
+**Proposed sign-out behavior.** Signing out of one browser ends that browser session. The user's other browsers and separately authorized MCP client keep working. Revoking MCP access ends that client's access. For example, after Lena signs out of Firefox, her authorized assistant can still list her Chrome session. This proposal covers ordinary sign-out only.
 
 ## Postponed
 
@@ -346,18 +346,18 @@ Likely files (proposed): registration and session controllers, services and a se
 
 | Stage and behavior | First test to write | Expected initial failure | Result that makes it pass |
 | --- | --- | --- | --- |
-| 1. Register with email and password | Register Ana through the API with those two fields. | Registration is missing or requires a name. | One unverified account, a stored password hash, a verification email and no session. |
-| 2. Confirm email | Complete confirmation in a second browser and try an account request there. | Confirmation is missing or silently signs Ana in. | Email verified, link consumed once, sign-in page destination and confirmation message supplied, both browsers still signed out. |
-| 3. Sign in with a password | Sign in as verified, active Ana and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
-| 3a. Slow repeated password guesses | Enter five wrong passwords across two browsers. Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Ana can sign in and the count resets. Follow with a sixth wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
-| 4. Use linked Google sign-in | Complete sign-in with Ana’s linked Google identity using a test provider. | Google completion does not create the shared browser session. | The cookie opens the same account. An unlinked email match alone grants no access. |
-| 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Ana’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
+| 1. Register with email and password | Register Lena through the API with those two fields. | Registration is missing or requires a name. | One unverified account, a stored password hash, a verification email and no session. |
+| 2. Confirm email | Complete confirmation in a second browser and try an account request there. | Confirmation is missing or silently signs Lena in. | Email verified, link consumed once, sign-in page destination and confirmation message supplied, both browsers still signed out. |
+| 3. Sign in with a password | Sign in as verified, active Lena and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
+| 3a. Slow repeated password guesses | Enter five wrong passwords across two browsers. Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Lena can sign in and the count resets. Follow with a sixth wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
+| 4. Use linked Google sign-in | Complete sign-in with Lena’s linked Google identity using a test provider. | Google completion does not create the shared browser session. | The cookie opens the same account. An unlinked email match alone grants no access. |
+| 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Lena’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
 | 6. Sign out here | Sign out on the laptop, then request the profile with its original cookie and with the phone cookie. | Laptop access persists or both requests fail. | Laptop cookie is cleared and rejected by the server. Phone still works. |
 | 7. End a selected session | Give two browsers the same device label. From one, end the other by its session identifier, then list and try both sessions. | Targeted revocation is missing. | Only the calling browser remains usable and listed. Follow with an attempt against another user’s session and verify it stays usable. |
 | 8. Sign out everywhere | From the phone sign out of all devices, then retry both cookies. | Only the caller’s current session ends. | Both cookies fail, the phone cookie is cleared and another user stays signed in. |
 | 9. Expire idle sessions | Record laptop actions at 10:00 and 10:02 AM. Check expiry against 6:02 PM while the phone remains active. Simulate an automatic laptop refresh during the idle window. | The laptop expires early or survives the idle deadline. | Last use is 10:02 AM and the idle deadline is 6:02 PM. At that time the laptop requires sign-in, its entry disappears and the phone still works. Also check activity before the deadline extends only that browser’s idle window. |
 | 10. Enforce the maximum lifetime | Keep using a session from 8 AM until 11 PM. | Activity extends it past the absolute limit. | It works just before 11 PM and requires sign-in at 11 PM. |
-| 11. Block and unblock | Block Ana with two active sessions, retry both, then unblock and retry again. | Old sessions survive or become usable after unblocking. | Blocking revokes both in the same transaction and prevents new sign-ins. After unblocking only fresh sign-in works. |
+| 11. Block and unblock | Block Lena with two active sessions, retry both, then unblock and retry again. | Old sessions survive or become usable after unblocking. | Blocking revokes both in the same transaction and prevents new sign-ins. After unblocking only fresh sign-in works. |
 
 For each stage, run the first test and confirm it fails for the stated reason, implement the smallest passing change, then run the affected suite. Verify migrations on PostgreSQL, including concurrent login and block, followed by lint, type checks and the full suite. Check cookie attributes and protection for requests that change data through the real HTTP entry point. Check the confirmation message, redirect, Show password control and current-session label when the browser interface is connected.
 
