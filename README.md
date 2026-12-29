@@ -11,6 +11,8 @@ BuySell Modern is a warehouse and accounting application being rewritten with Ne
 - [Working rules](AGENTS.md)
 - [Existing FastAPI and React application](https://github.com/EgorArutiunean/faethon-system)
 - [Local legacy database reader](tools/interbase/README.md)
+- [Test-driven development and CI](docs/testing.md)
+- [Issue and branch workflow](docs/issue-workflow.md)
 
 For local development on Linux, PostgreSQL and Mailpit run in project-specific Docker containers. Start them with `sh tools/start-local-stack.sh`; see the local database guide for prerequisites and network security checks.
 

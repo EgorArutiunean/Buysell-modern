@@ -13,7 +13,7 @@ Suppose the rule is “An expired verification link leaves the account unverifie
 
 ## Running the tests
 
-On branches with the local registration suite, follow the branch’s local registration setup first. From the repository root, run a single named test with the first command below (replace the quoted text with the test title). Use the second command for the registration suite and the third for all tests.
+For the standard local stack and `.env` setup, see the [README.md](../README.md) and [docs/local-database.md](local-database.md). From the repository root, run a single named test with the first command below (replace the quoted text with the test title). Use the second command for the registration suite and the third for all tests.
 
 ```sh
 npm test -- test/registration.spec.ts -g 'your test title'
