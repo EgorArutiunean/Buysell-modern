@@ -1,11 +1,11 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { CLOCK, Clock } from '../clock/clock';
 import { nextUserCode } from '../entity-codes/entity-codes.registry';
 import { Prisma } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ActionTokenService } from './action-token.service';
-import { RegisterRequestDto, RegistrationResponseDto } from './auth.dto';
+import { ActionTokenService, hashActionToken } from './action-token.service';
+import { RegisterRequestDto, RegistrationResponseDto, VerifyEmailRequestDto, VerifyEmailResponseDto } from './auth.dto';
 import { PasswordService } from './password.service';
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -52,6 +52,31 @@ export class AuthService {
       message: 'Check your email to confirm your account.',
       user:    { id: created.user.id.toString(), code: created.user.code, email: created.user.email, isActive: created.user.isActive, emailVerifiedAt: null },
     };
+  }
+
+  /**
+   * Confirms an email address from the single-use verify_email token in one transaction.
+   */
+  async confirmEmail(input: VerifyEmailRequestDto): Promise<VerifyEmailResponseDto> {
+    const tokenHash = hashActionToken(input.token);
+    return this.prisma.$transaction(async (tx) => {
+      const confirmed = await this.actionTokens.consumeVerificationToken(tokenHash, tx);
+      if (!confirmed) throw new BadRequestException('Verification link is invalid or has expired.');
+      // The token may address a new email; email, emailVerifiedAt, and
+      // updatedAt move together or not at all.
+      try {
+        await tx.user.update({
+          where: { id: confirmed.userId },
+          data: { email: confirmed.email, emailVerifiedAt: confirmed.now, updatedAt: confirmed.now },
+        });
+      } catch (error) {
+        // If the token email is already owned by another account, the whole
+        // transaction rolls back and the generic invalid response is returned.
+        if (isUniqueConstraintError(error)) throw new BadRequestException('Verification link is invalid or has expired.');
+        throw error;
+      }
+      return { message: 'Email confirmed. You can now sign in.', redirectTo: '/sign-in' };
+    });
   }
 
   private async createUnverifiedUser(email: string, passwordHash: string) {

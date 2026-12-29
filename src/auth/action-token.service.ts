@@ -20,6 +20,13 @@ export interface IssuedActionToken {
   expiresAt: Date;
 }
 
+/** A verify_email token that was accepted for confirmation in a transaction. */
+export interface ConfirmedVerificationToken {
+  userId: bigint;
+  email:   string;
+  now:     Date;
+}
+
 /**
  * Issues single-use emailed action tokens backed by the injected CLOCK.
  */
@@ -48,6 +55,28 @@ export class ActionTokenService {
     return this.prisma.$transaction((innerTx) =>
       this.issueInTransaction(innerTx, userId, normalizedEmail),
     );
+  }
+
+  /**
+   * Atomically consumes a verify_email token in the caller's transaction.
+   * Returns null when the token is unknown, already used, expired, or has another purpose.
+   */
+  async consumeVerificationToken(
+    tokenHash: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<ConfirmedVerificationToken | null> {
+    const now  = this.clock.now();
+    const token = await tx.userActionToken.findUnique({ where: { tokenHash } });
+    if (!token) return null;
+    // The conditional claim is the single point of arbitration: only one of
+    // several concurrent confirmations can match; the where clause also
+    // rejects wrong-purpose, used, and expired tokens.
+    const claim = await tx.userActionToken.updateMany({
+      where: { id: token.id, purpose: VERIFICATION_PURPOSE, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (claim.count !== 1) return null;
+    return { userId: token.userId, email: token.email, now };
   }
 
   private async issueInTransaction(

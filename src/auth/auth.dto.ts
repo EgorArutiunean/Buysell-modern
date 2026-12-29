@@ -70,6 +70,32 @@ export const RegistrationResponseSchema = z
   });
 
 /**
+ * Strict request payload for email confirmation via the emailed link token.
+ * `token` must be a non-empty string; unexpected properties are rejected.
+ */
+export const VerifyEmailRequestSchema = z
+  .strictObject({
+    token: z
+      .string()
+      .min(1, 'Provide the verification token from the confirmation email.')
+      .describe('Raw single-use verification token extracted from the emailed link.')
+      .meta({ example: 'verification-token-example-only-1234567890abcdef' }),
+  })
+  .describe('Request body for confirming an email address with the emailed link token.')
+  .meta({ id: 'VerifyEmailRequest', example: { token: 'verification-token-example-only-1234567890abcdef' } });
+
+/**
+ * Successful response body for POST /api/auth/verify-email.
+ */
+export const VerifyEmailResponseSchema = z
+  .object({
+    message: z.string().describe('User-facing confirmation notice shown after the email address is confirmed.').meta({ example: 'Email confirmed. You can now sign in.' }),
+    redirectTo: z.string().describe('Frontend path the confirmation flow redirects the caller to.').meta({ example: '/sign-in' }),
+  })
+  .describe('Email confirmation response returned after the single-use verification link is consumed.')
+  .meta({ id: 'VerifyEmailResponse', example: { message: 'Email confirmed. You can now sign in.', redirectTo: '/sign-in' } });
+
+/**
  * Validated request DTO for POST /api/auth/register.
  */
 export class RegisterRequestDto extends createZodDto(RegisterRequestSchema) {}
@@ -78,3 +104,13 @@ export class RegisterRequestDto extends createZodDto(RegisterRequestSchema) {}
  * OpenAPI and serialization DTO for POST /api/auth/register responses.
  */
 export class RegistrationResponseDto extends createZodDto(RegistrationResponseSchema) {}
+
+/**
+ * Validated request DTO for POST /api/auth/verify-email.
+ */
+export class VerifyEmailRequestDto extends createZodDto(VerifyEmailRequestSchema) {}
+
+/**
+ * OpenAPI and serialization DTO for POST /api/auth/verify-email responses.
+ */
+export class VerifyEmailResponseDto extends createZodDto(VerifyEmailResponseSchema) {}
