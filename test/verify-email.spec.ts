@@ -56,6 +56,8 @@ describe('POST /api/auth/verify-email', () => {
     expect(res.body).toEqual(CONFIRMED_BODY);
     const user = await prisma.user.findUnique({ where: { email: 'lena@example.com' }, include: { actionTokens: true } });
     expect(user!.emailVerifiedAt!.getTime()).toBe(expectedNow.getTime());
+    expect(user!.isActive).toBe(true);
+    expect(user!.updatedAt!.getTime()).toBe(expectedNow.getTime());
     expect(user!.actionTokens[0].usedAt!.getTime()).toBe(expectedNow.getTime());
   });
 
@@ -83,7 +85,8 @@ describe('POST /api/auth/verify-email', () => {
   });
 
   it('rejects a token at or after its expiry without consuming it', async () => {
-    await registerAccount(ctx, 'lena@example.com');
+    const reg = await registerAccount(ctx, 'lena@example.com');
+    const userId = BigInt(reg.body.user.id);
     const token = await extractToken(ctx);
     ctx.clock.advanceSeconds(ONE_HOUR_MS / 1000);
     const res = await (await ctx.createAgent()).post('/api/auth/verify-email').send({ token });
@@ -91,10 +94,15 @@ describe('POST /api/auth/verify-email', () => {
     expect(res.body).toMatchObject({ statusCode: 400, message: INVALID_MESSAGE });
     const tokenRow = await prisma.userActionToken.findFirst({ where: { tokenHash: hashActionToken(token) } });
     expect(tokenRow!.usedAt).toBeNull();
+    // The rejected confirmation must leave the registered user unverified.
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    expect(user).not.toBeNull();
+    expect(user!.emailVerifiedAt).toBeNull();
   });
 
   it('rejects unknown, wrong-purpose, and superseded tokens without verifying the user', async () => {
     const unknown = await (await ctx.createAgent()).post('/api/auth/verify-email').send({ token: 'not-a-real-token' });
+    expect(unknown.status).toBe(400);
     expect(unknown.body).toMatchObject({ statusCode: 400, message: INVALID_MESSAGE });
 
     const reg = await registerAccount(ctx, 'lena@example.com');
@@ -104,11 +112,13 @@ describe('POST /api/auth/verify-email', () => {
       data: { userId, purpose: 'reset_password', email: 'lena@example.com', tokenHash: hashActionToken('reset-token'), createdAt: INITIAL_TIME, expiresAt: new Date(INITIAL_TIME.getTime() + ONE_HOUR_MS) },
     });
     const wrongPurpose = await (await ctx.createAgent()).post('/api/auth/verify-email').send({ token: 'reset-token' });
+    expect(wrongPurpose.status).toBe(400);
     expect(wrongPurpose.body).toMatchObject({ statusCode: 400, message: INVALID_MESSAGE });
 
     // A newer link for the same address supersedes the first one.
     await actionTokens.issueVerificationToken(userId, 'lena@example.com');
     const superseded = await (await ctx.createAgent()).post('/api/auth/verify-email').send({ token });
+    expect(superseded.status).toBe(400);
     expect(superseded.body).toMatchObject({ statusCode: 400, message: INVALID_MESSAGE });
 
     const user = await prisma.user.findUnique({ where: { email: 'lena@example.com' } });
