@@ -61,7 +61,7 @@ export class AuthController {
     description: 'Consumes the single-use verify_email token and sets users.email, users.emailVerifiedAt, and users.updatedAt in the same transaction. Unknown, already used, expired, or wrong-purpose tokens return 400 and change nothing. Intentionally sets no `Set-Cookie` header; the caller remains signed out until explicit sign-in.',
   })
   @ZodResponse({ status: HttpStatus.OK, description: 'Email confirmed; the caller is not signed in yet.', type: VerifyEmailResponseDto })
-  @ApiBadRequestResponse({ description: 'Invalid request body, or an unknown, already used, expired, or wrong-purpose verification link.', type: ErrorResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid request body, or an unknown, already used, expired, or wrong-purpose verification link.', type: ErrorResponseDto, example: { statusCode: 400, message: 'Verification link is invalid or has expired.' } })
   verifyEmail(@Body() body: VerifyEmailRequestDto): Promise<VerifyEmailResponseDto> {
     return this.auth.confirmEmail(body);
   }

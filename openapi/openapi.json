@@ -124,6 +124,10 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "Verification link is invalid or has expired."
                 }
               }
             }

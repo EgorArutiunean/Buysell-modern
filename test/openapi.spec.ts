@@ -204,6 +204,7 @@ describe('OpenAPI and Swagger UI', () => {
     expect(reqSchema?.required).toEqual(expect.arrayContaining(['token']));
     expect(getJsonExample(devDoc, reqMedia)).toMatchObject({ token: expect.any(String) });
     expect(resolveSchema(devDoc, op.responses['400']?.content?.['application/json']?.schema)).toBeDefined();
+    expect(getJsonExample(devDoc, op.responses['400']?.content?.['application/json'])).toEqual({ statusCode: 400, message: 'Verification link is invalid or has expired.' });
     expect(getJsonExample(devDoc, op.responses['200']?.content?.['application/json'])).toEqual({ message: 'Email confirmed. You can now sign in.', redirectTo: '/sign-in' });
     expect(op.security).toBeUndefined();
   });
