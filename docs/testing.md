@@ -7,9 +7,17 @@ Test-driven development (TDD) means using a failing test to guide one change in 
 3. Make the smallest application change that satisfies the example. Run the same test again and confirm it passes.
 4. Clean up the code while keeping the test passing. Repeat for the next example. Before review, run the affected suite and the checks in the [development rules](development.md).
 
+## Test readability standard
+
+The project-wide test readability standard applies to new and changed tests. Leave untouched tests alone. It aligns with the plain-English comment rule in the [development rules](development.md).
+
+- Test names are plain English and describe the behavior and the expected result.
+- Add a short plain-English why comment where useful for the purpose of the test, a non-obvious setup, a business rule, an edge case, or an assertion.
+- Do not narrate obvious syntax line by line.
+
 ## Example from account registration
 
-Suppose the rule is “An expired verification link leaves the account unverified.” Create a synthetic account with an expired link, try to confirm it, then read the account again. Assert that the account is still unverified. Checking the stored result catches a bug even if the page displays an error.
+Suppose the rule is “An expired verification link leaves the account unverified.” The actual test name is `rejects a token at or after its expiry without consuming it` (in [test/verify-email.spec.ts](../test/verify-email.spec.ts)). Create a synthetic account with an expired link, try to confirm it, then read the account again. Assert that the account is still unverified. The why comment in that test is: `// The rejected confirmation must leave the registered user unverified.` Checking the stored result catches a bug even if the page displays an error.
 
 ## Running the tests
 
