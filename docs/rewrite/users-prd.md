@@ -365,6 +365,10 @@ the `SameSite=Lax` `session` cookie.
     (`HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600`, `Secure`
     controlled by the same `SESSION_COOKIE_SECURE` rule as `session`) carrying
     `{ state, nonce, codeVerifier, flow: 'sign_in' | 'link', userId? }`.
+  - Resolve all post-callback frontend redirects (`/`, `/sign-in?...`,
+    `/settings/account?...`) against `APP_BASE_URL` (trimmed of any trailing
+    `/`) so cross-port local development returns cleanly to the frontend
+    origin.
 - **Stage 4a — Google sign-in and registration:**
   - **`GET /api/auth/google`** (`operationId: 'startGoogleSignIn'`)
     - Issues the signed `oauth_state` cookie (`flow: 'sign_in'`) and responds
@@ -399,16 +403,30 @@ the `SameSite=Lax` `session` cookie.
     - **Invalid, expired, cancelled callback or state mismatch:** clear
       `oauth_state` and redirect `302` to `/sign-in?error=google_sign_in_failed`
       with no `session` cookie.
-- **Stage 4b — Link and unlink Google in account settings (requires Stage 4a + Stage 6 CSRF):**
+- **Stage 4b — Link, list, and unlink Google in account settings (requires Stage 4a + Stage 6 CSRF):**
+  - **`GET /api/me/external-accounts`** (`operationId: 'listMyExternalAccounts'`, `cookieAuth`)
+    - Protected by the Stage 3 session guard (updates `last_seen_at = now`).
+    - Returns `200 OK` with
+      `{ "hasPassword": boolean, "externalAccounts": [{ "provider": "google", "displayName": string | null, "linkedAt": string }] }`
+      sorted by `linkedAt ASC, provider ASC` (`displayName` nullable, `linkedAt`
+      UTC ISO-8601). Account settings uses this to render `"Google · Lena K."`
+      or `"Google"` and to know whether unlinking is allowed
+      (`hasPassword === true`).
   - **`POST /api/me/external-accounts/google/start`** (`operationId: 'startGoogleAccountLink'`, `cookieAuth` + CSRF)
     - Issues `oauth_state` (`flow: 'link'`, bound to the caller's `userId`) and
       returns `200 OK` with `{ "authorizationUrl": "..." }`.
   - **`GET /api/auth/google/callback` (`flow: 'link'` branch):**
     - Requires the caller to remain signed in as the exact same `userId` stored
       in `oauth_state`. Verifies neither `(google, sub)` nor
-      `(userId, 'google')` is already linked; on mismatch or conflict, clears
-      `oauth_state` and redirects `302` to
-      `/settings/account?google_link_error=...`.
+      `(userId, 'google')` is already linked. On failure, clears `oauth_state`
+      and redirects `302` to `/settings/account?google_link_error=<code>` (under
+      `APP_BASE_URL`) using one of these exact codes:
+      - `google_link_session_mismatch` — caller is no longer signed in as the
+        `userId` stored in `oauth_state`.
+      - `google_account_already_linked` — `(google, sub)` is already linked to
+        another user or `(userId, 'google')` already exists.
+      - `google_link_failed` — invalid, expired, or cancelled callback, or
+        provider error.
     - Otherwise sets a 5-minute HMAC-signed `google_link_pending` cookie
       (`HttpOnly; SameSite=Lax; Path=/api/me/external-accounts/google; Max-Age=300`,
       `Secure` matching `SESSION_COOKIE_SECURE`) holding
@@ -437,6 +455,22 @@ callback (redirecting to `/settings/account?google_link=confirm`), and confirms
 via `POST /api/me/external-accounts/google/confirm`. Afterward she can sign in
 with either her password or Google to reach the same account, and can unlink
 Google because her password row remains usable.
+
+#### Local Google OAuth setup
+
+For manual browser testing against real Google OAuth (outside Jest):
+
+- Configure an OAuth 2.0 Web application client in Google Cloud Console with:
+  - **Authorized JavaScript origin:** `http://127.0.0.1:3000` (or the local
+    frontend origin when React runs on a different port).
+  - **Authorized redirect URI:** `http://127.0.0.1:3000/api/auth/google/callback`
+    (matching `GOOGLE_REDIRECT_URI`).
+  - **Scopes:** `openid email profile`.
+- Generate `OAUTH_STATE_SECRET` locally with `openssl rand -hex 32`.
+- Keep `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, and
+  `OAUTH_STATE_SECRET` in an untracked `.env` file (never commit real values).
+- Automated Jest integration tests inject a fake `GoogleOAuthProvider` and
+  require no Google Cloud credentials or external network access.
 
 ### Session management HTTP contract (Stages 5–8)
 
@@ -576,9 +610,13 @@ Keep blocked accounts so past business actions still identify the person who
 performed them. Account deletion is postponed. See the
 [audit log PRD](audit-log-prd.md) for the account events recorded in the first version.
 
-## Staged NestJS implementation plan (awaiting approval)
+## Staged NestJS implementation plan
 
-Start from approved main. It currently contains project guidance without a runnable NestJS registration baseline. Before the first behavior test, establish a bootable NestJS test app, PostgreSQL test database and migration runner, test mail inbox, controllable clock and two independent browser cookie jars. Treat missing infrastructure as setup work. PRs #11 and #12 are withdrawn and supply no approved contract.
+Stages 1–2 (`POST /api/auth/register`, `POST /api/auth/verify-email`) and the
+bootable NestJS + PostgreSQL 17 + Prisma + Mailpit + injected `CLOCK` test
+harness are merged on `main`. Stage 3 (#56) adds password sign-in and browser
+sessions; Stages 3a, 4a–4b, and 5–8 (#60) build on #56. PRs #11 and #12 are
+withdrawn and supply no approved contract.
 
 Likely files (proposed): registration and session controllers, services and a session guard under `src/auth/`, user status service under `src/users/`, database migrations for accounts, credentials, verification links and sessions, and API tests under `test/`. Controllers handle requests and cookies. Services own the rules. The guard checks the account and session for each protected request.
 
@@ -589,7 +627,7 @@ Likely files (proposed): registration and session controllers, services and a se
 | 3. Sign in with a password | Sign in as verified, active Lena and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
 | 3a. Slow repeated password guesses | Enter six wrong passwords across two browsers (tracked in PostgreSQL on `user_passwords`). Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Lena can sign in and the count resets. Follow with a seventh wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
 | 4a. Sign in and register with Google | Complete Google OAuth sign-in and registration via the test `GoogleOAuthProvider` (linked identity, unlinked email match, new verified email, and new unverified email). | Google callback routes or `user_external_accounts` are missing. | Linked identity creates/rotates the shared browser session; unlinked email match rejects without auto-linking; new verified Google email creates user + link + session (audit deferred until `audit_entries` exists); unverified Google email sends `verify_email` and stays signed out. |
-| 4b. Link and unlink Google in account settings | From a signed-in password account, start/complete/confirm Google linking (after Stage 6 CSRF), sign in with both methods, then test unlink with and without a password. | Linking/unlinking routes or the last-method guard are missing. | Confirmation persists `user_external_accounts` only for the same signed-in user; unlinking succeeds when a password exists and returns `400` for a Google-only account. |
+| 4b. Link, list, and unlink Google in account settings | From a signed-in password account, list linked methods, start/complete/confirm Google linking (after Stage 6 CSRF), sign in with both methods, then test unlink with and without a password. | Linked-account listing, linking/unlinking routes, or the last-method guard are missing. | `GET /api/me/external-accounts` reports `hasPassword` and linked providers; confirmation persists `user_external_accounts` only for the same signed-in user; unlinking succeeds when a password exists and returns `400` for a Google-only account. |
 | 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Lena’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
 | 6. Sign out here (and CSRF guard) | Sign out on the laptop with valid origin headers, then request the profile with its original cookie and with the phone cookie; also verify cross-site and headerless mutating requests fail with `403`. | Laptop access persists, both requests fail, or CSRF protection is missing. | Laptop cookie is cleared and rejected by the server. Phone still works. Invalid/missing CSRF headers return `403 Forbidden`. |
 | 7. End a selected session | Give two browsers the same device label. From one, end the other by its session identifier, then list and try both sessions. | Targeted revocation is missing. | Only the calling browser remains usable and listed. Follow with an attempt against another user’s session and verify it stays usable. |
@@ -605,6 +643,7 @@ For each stage, run the first test and confirm it fails for the stated reason, i
 - The Stage 3 (`POST /api/auth/sign-in`, `GET /api/me`), Stage 3a
   (wrong-password backoff on `user_passwords` with fixed default limit `6`),
   Stages 4a–4b (`GET /api/auth/google`, `GET /api/auth/google/callback`,
+  `GET /api/me/external-accounts`,
   `POST /api/me/external-accounts/google/start`,
   `POST /api/me/external-accounts/google/confirm`,
   `DELETE /api/me/external-accounts/google`), and Stages 5–8

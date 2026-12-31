@@ -37,6 +37,7 @@ storage ([files PRD](rewrite/files-prd.md)).
 - When running `supabase db diff`, also pass `--network-id supabase_local_buysell-modern` so any temporary shadow database uses the project network.
 - Stop the local stack: `supabase stop`.
 - If `psql` is not installed, use the database container instead: `docker exec -it supabase_db_buysell-modern psql -U postgres -d postgres -c "SELECT version();"`
+- For manual browser testing of Google OAuth (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `OAUTH_STATE_SECRET`), follow [Local Google OAuth setup](rewrite/users-prd.md#local-google-oauth-setup). Automated Jest tests inject a fake provider and need no Google credentials.
 
 ## Local service state on Supabase CLI 3.8.0
 

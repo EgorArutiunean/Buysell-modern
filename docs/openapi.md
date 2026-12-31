@@ -36,6 +36,8 @@ When adding or changing an HTTP endpoint or DTO:
      - `description`: behavioral rules, side effects, normalization, auth requirements, and cookie behavior that types alone cannot show.
    - Document success responses with `@ZodResponse({ status, description, type: ResponseDto })`.
    - Document every realistic error response (`400`, `401`, `403`, `404`, `409`, `503`) with `@Api*Response({ description, type: ErrorResponseDto })` (or a dedicated status DTO such as `HealthDegradedResponseDto` when an endpoint defines a custom payload). Default `400` validation responses inherit `ErrorResponseDto`'s `errors[]` example automatically; add an inline `example` only when overriding it for other status codes (such as `401`, `403`, `404`, or `409`).
+   - For `302 Found` redirect endpoints (such as OAuth start/callback routes) with no JSON body, use `@ApiFoundResponse({ description, headers: { Location: { description, schema: { type: 'string', format: 'uri' }, example } } })`. This satisfies `test/openapi.spec.ts` while still enforcing `operationId`, `summary`, `description`, and `tags`.
+   - On authenticated mutating endpoints protected by the CSRF guard (starting in Stage 6), document `@ApiForbiddenResponse({ description, type: ErrorResponseDto, example: { statusCode: 403, message: 'Cross-site request blocked.', error: 'Forbidden' } })`.
 3. **Verify and regenerate:**
    - Run `DATABASE_URL="" npm run openapi:generate` to update `openapi/openapi.json`.
    - Run `npm run openapi:check` and `npm test`. The automated quality gate in `test/openapi.spec.ts` fails if:
@@ -48,6 +50,7 @@ When adding or changing an HTTP endpoint or DTO:
 - **Source of truth:** Read `openapi/openapi.json` offline or browse `/api/docs` when running the backend locally (`http://127.0.0.1:3000`).
 - **Typed client generation:** Generate TypeScript types, fetchers, or hooks directly from `openapi/openapi.json` (for example with `openapi-typescript` + `openapi-fetch`, `orval`, or `@hey-api/openapi-ts`).
 - **Authentication (`cookieAuth`):** Protected routes use an `HttpOnly` cookie named `session`. Always configure browser fetch/HTTP clients with `credentials: 'include'` (Axios: `withCredentials: true`). Never store session secrets in `localStorage` or JavaScript-readable cookies.
+- **CSRF protection (starting in Stage 6):** Authenticated state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce origin and `Sec-Fetch-Site` validation against `ALLOWED_ORIGINS` (defaulting to the origin of `APP_BASE_URL`) and return `403 Forbidden` when rejected.
 - **Strict requests:** Send only the properties declared in each request schema. Extra keys return `400 Bad Request`.
 - **Error handling (`ErrorResponse`):**
   - Zod validation errors (`400`) return `{ statusCode, message, errors: [{ code, path, message }] }`. Use `errors[].path` to attach messages to individual form fields.
