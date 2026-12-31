@@ -355,9 +355,12 @@ the `SameSite=Lax` `session` cookie.
     They are deployment configuration, not editable application settings (see
     [settings PRD](settings-prd.md)).
   - Place Google OAuth URL building, code exchange, and ID-token verification
-    behind an injectable `GoogleOAuthProvider` interface so production uses
-    Google OIDC and Jest integration tests inject a deterministic fake provider
-    without network calls.
+    behind an injectable `GoogleOAuthProvider` interface. Production uses
+    [`google-auth-library`](https://github.com/googleapis/google-auth-library-nodejs)
+    (`OAuth2Client`: `generateCodeVerifierAsync`, `generateAuthUrl`,
+    `getToken`, and `verifyIdToken` with an explicit `payload.nonce` check
+    matching the signed `oauth_state` cookie); Jest integration tests inject a
+    deterministic fake provider without network calls.
   - Store transient flow state in an HMAC-signed cookie named `oauth_state`
     (`HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600`, `Secure`
     controlled by the same `SESSION_COOKIE_SECURE` rule as `session`) carrying
