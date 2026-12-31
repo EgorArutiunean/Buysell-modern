@@ -16,6 +16,7 @@ type JsonRecord   = Record<string, unknown>;
 type MediaObject  = { schema?: JsonRecord; example?: unknown; examples?: Record<string, JsonRecord> };
 type OperationDoc = {
   operationId?: string;
+  security?:   unknown;
   tags?:        string[];
   summary?:     string;
   description?: string;
@@ -192,6 +193,20 @@ describe('OpenAPI and Swagger UI', () => {
       errors:     expect.arrayContaining([expect.objectContaining({ code: expect.any(String), message: expect.any(String) })]),
     });
     expect(getJsonExample(devDoc, op.responses['409']?.content?.['application/json'])).toMatchObject({ statusCode: 409, message: expect.any(String) });
+  });
+
+  it('documents POST /api/auth/verify-email', () => {
+    const op        = devDoc.paths['/api/auth/verify-email'].post;
+    const reqMedia  = op.requestBody?.content?.['application/json'];
+    const reqSchema = resolveSchema(devDoc, reqMedia?.schema);
+    expect(op.operationId).toBe('verifyEmail');
+    expect(reqSchema).toMatchObject({ type: 'object', additionalProperties: false });
+    expect(reqSchema?.required).toEqual(expect.arrayContaining(['token']));
+    expect(getJsonExample(devDoc, reqMedia)).toMatchObject({ token: expect.any(String) });
+    expect(resolveSchema(devDoc, op.responses['400']?.content?.['application/json']?.schema)).toBeDefined();
+    expect(getJsonExample(devDoc, op.responses['400']?.content?.['application/json'])).toEqual({ statusCode: 400, message: 'Verification link is invalid or has expired.' });
+    expect(getJsonExample(devDoc, op.responses['200']?.content?.['application/json'])).toEqual({ message: 'Email confirmed. You can now sign in.', redirectTo: '/sign-in' });
+    expect(op.security).toBeUndefined();
   });
 
   it('rejects non-object JSON arrays on POST /api/auth/register with 400 ErrorResponse', async () => {

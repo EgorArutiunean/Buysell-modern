@@ -7,7 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 import { ErrorResponseDto } from '../openapi/error-response.dto';
-import { RegisterRequestDto, RegistrationResponseDto } from './auth.dto';
+import { RegisterRequestDto, RegistrationResponseDto, VerifyEmailRequestDto, VerifyEmailResponseDto } from './auth.dto';
 import { AuthService } from './auth.service';
 
 /**
@@ -50,5 +50,19 @@ export class AuthController {
   })
   register(@Body() body: RegisterRequestDto): Promise<RegistrationResponseDto> {
     return this.auth.register(body);
+  }
+
+  // Email confirmation consumes the emailed link; the caller stays signed out.
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'verifyEmail',
+    summary:     'Confirm an email address with the emailed verification link token',
+    description: 'Consumes the single-use verify_email token and sets users.email, users.emailVerifiedAt, and users.updatedAt in the same transaction. Unknown, already used, expired, or wrong-purpose tokens return 400 and change nothing. Intentionally sets no `Set-Cookie` header; the caller remains signed out until explicit sign-in.',
+  })
+  @ZodResponse({ status: HttpStatus.OK, description: 'Email confirmed; the caller is not signed in yet.', type: VerifyEmailResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid request body, or an unknown, already used, expired, or wrong-purpose verification link.', type: ErrorResponseDto, example: { statusCode: 400, message: 'Verification link is invalid or has expired.' } })
+  verifyEmail(@Body() body: VerifyEmailRequestDto): Promise<VerifyEmailResponseDto> {
+    return this.auth.confirmEmail(body);
   }
 }

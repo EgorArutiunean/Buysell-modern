@@ -91,6 +91,53 @@
           "Auth"
         ]
       }
+    },
+    "/api/auth/verify-email": {
+      "post": {
+        "description": "Consumes the single-use verify_email token and sets users.email, users.emailVerifiedAt, and users.updatedAt in the same transaction. Unknown, already used, expired, or wrong-purpose tokens return 400 and change nothing. Intentionally sets no `Set-Cookie` header; the caller remains signed out until explicit sign-in.",
+        "operationId": "verifyEmail",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Email confirmed; the caller is not signed in yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyEmailResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body, or an unknown, already used, expired, or wrong-purpose verification link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "Verification link is invalid or has expired."
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm an email address with the emailed verification link token",
+        "tags": [
+          "Auth"
+        ]
+      }
     }
   },
   "info": {
@@ -366,6 +413,50 @@
             }
           ]
         }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Raw single-use verification token extracted from the emailed link.",
+            "example": "verification-token-example-only-1234567890abcdef"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "description": "Request body for confirming an email address with the emailed link token.",
+        "example": {
+          "token": "verification-token-example-only-1234567890abcdef"
+        },
+        "additionalProperties": false
+      },
+      "VerifyEmailResponse_Output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "User-facing confirmation notice shown after the email address is confirmed.",
+            "example": "Email confirmed. You can now sign in."
+          },
+          "redirectTo": {
+            "type": "string",
+            "description": "Frontend path the confirmation flow redirects the caller to.",
+            "example": "/sign-in"
+          }
+        },
+        "required": [
+          "message",
+          "redirectTo"
+        ],
+        "description": "Email confirmation response returned after the single-use verification link is consumed.",
+        "example": {
+          "message": "Email confirmed. You can now sign in.",
+          "redirectTo": "/sign-in"
+        },
+        "additionalProperties": false
       }
     }
   }
