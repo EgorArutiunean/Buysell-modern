@@ -66,6 +66,8 @@ erDiagram
         bigint user_id PK,FK
         text password_hash
         timestamptz password_changed_at
+        int failed_attempts
+        timestamptz locked_until "optional"
     }
     user_external_accounts {
         bigint user_id FK
@@ -114,6 +116,9 @@ in another table), and UK means a unique value.
   The plain password is never stored, and the first version adds no separate
   pepper. If those settings are raised later, the application replaces the
   stored hash the next time that person signs in with the correct password.
+  For Stage 3a backoff tracking, store consecutive wrong-password state in
+  PostgreSQL on this table: `failed_attempts` (integer, default `0`) and
+  `locked_until` (nullable `timestamptz`).
 - `user_external_accounts` stores one row per link. The pair
   `(provider, provider_user_id)` must be unique. After the provider confirms
   sign-in, Buy Modern looks up that pair and follows `user_id` to the account.
@@ -164,16 +169,19 @@ Each completed sign-in creates one `user_sessions` row for that browser. The
 first version has no second factor, so the row is created when password or
 Google sign-in succeeds. Every sign-in method uses this table. One user can
 have several sessions. The row ID identifies the database record. Issue a
-fresh, unpredictable session secret to the browser and store only its unique
-one-way hash in `token_hash`.
+fresh, unpredictable session secret to the browser — 32 cryptographically
+random bytes encoded as base64url — and store only its unique SHA-256 hex
+digest in `token_hash` (matching `ActionTokenService`).
 
 `created_at` is the sign-in time. `expires_at` is the absolute end of the
 session. It is set at sign-in, and later requests do not move it. `last_seen_at`
 starts at sign-in. In the first version, an accepted request triggered by a user action counts as activity in that browser. Automatic refreshes and background jobs do not count. Review this rule and its tests when adding dashboard polling or other automation. Record the time of every accepted user action in that browser’s session. The idle
 timeout is measured from `last_seen_at`. `revoked_at` stays empty until the
-session ends. `device_label` is a short name taken from the browser at sign-in,
-for example "Chrome on Windows", so a person can tell their sessions apart.
-The client IP and a status column are not stored.
+session ends. `device_label` is a short name derived on the server from the `User-Agent`
+request header at sign-in, for example "Chrome on Windows", so a person can
+tell their sessions apart. Fall back to `"Unknown device"` when the header is
+absent or unrecognized, and cap the stored label at 100 characters. The client
+IP and a status column are not stored.
 
 The absolute lifetime, the idle timeout, and the session-row retention period
 are application-wide settings. See the [settings PRD](settings-prd.md). A person
@@ -185,10 +193,23 @@ left unused signs out the same day. A session row is kept for 30 days after it
 becomes unusable, then deleted. It is unusable when `revoked_at` is set, when
 `expires_at` has passed, or when `last_seen_at` is outside the idle timeout.
 
-The browser sends the secret in an HTTPS-only cookie (`Secure`) that page
-scripts cannot read (`HttpOnly`). Set an explicit `SameSite` policy compatible
-with the external sign-in flow and protect requests that change data against
-cross-site forgery. Keep the secret out of URLs and logs. On each authenticated
+The browser sends the secret in a cookie named `session` (matching `cookieAuth`
+in the [OpenAPI and Swagger guide](../openapi.md)) with these attributes:
+
+- `HttpOnly` so page scripts cannot read the secret.
+- `SameSite=Lax` so it stays compatible with the future Google OAuth redirect
+  flow.
+- `Path=/`.
+- `Max-Age=54000` (15 hours), matching the default `expires_at` lifetime.
+- `Secure=true` by default; set `SESSION_COOKIE_SECURE=false` only for
+  plain-HTTP local development and testing (ignored or disallowed when
+  `NODE_ENV === 'production'`).
+
+Protect authenticated state-changing requests (`POST`, `PUT`, `PATCH`,
+`DELETE`) against cross-site forgery starting with the first authenticated
+mutating endpoint (Stage 6: `POST /api/auth/sign-out`) using `Origin` /
+`Referer` and `Sec-Fetch-Site` validation alongside `SameSite=Lax`. Keep the
+secret out of URLs and logs. On each authenticated
 request the server accepts the session when the account is active, the current
 time is before `expires_at`, the current time is within the idle timeout after
 `last_seen_at`, and `revoked_at` is empty. This follows the
@@ -221,7 +242,7 @@ Unblocking sets the flag to true and requires a fresh sign-in.
 
 ## Sign-in and security
 
-- Count consecutive wrong passwords per account across browsers. After five, wait 30 seconds before accepting another password attempt. Each further failed attempt after the wait doubles the delay, up to 15 minutes. Successful password sign-in resets the count. Existing sessions and password recovery stay available during the wait. On failed password sign-in, show “Sign-in failed. Wait a moment before trying again, or use Forgot password.” Use the same message for an unknown email. Send no email alert for failed attempts.
+- Count consecutive wrong passwords per account across browsers in PostgreSQL on `user_passwords` (`failed_attempts`, `locked_until`). After six wrong passwords, wait 30 seconds before accepting another password attempt. The attempt limit uses a fixed default of `6` initially and will later become an application-wide setting in the [settings PRD](settings-prd.md) (not overridable by users). Each further failed attempt after the wait doubles the delay, up to 15 minutes. Successful password sign-in resets `failed_attempts` to `0` and clears `locked_until`. Existing sessions and password recovery stay available during the wait. On failed password sign-in, show “Sign-in failed. Wait a moment before trying again, or use Forgot password.” Use the same message for an unknown email. Send no email alert for failed attempts.
 - Support email and password and Google as sign-in methods. A user can link
   Google to an existing email-and-password account and use either method to
   sign in to that same account. Provider identifiers and password credentials
@@ -260,6 +281,81 @@ Unblocking sets the flag to true and requires a fresh sign-in.
   Unblocking sets the flag to true and requires a fresh sign-in. Ending one
   session from the device list signs out only that device and leaves the
   account active.
+
+### Password sign-in and profile HTTP contract (Stage 3)
+
+The API uses camelCase JSON fields matching `RegisteredUserSchema` in
+[`src/auth/auth.dto.ts`](../../src/auth/auth.dto.ts) and documents both
+operations in [`openapi/openapi.json`](../../openapi/openapi.json).
+
+- **`POST /api/auth/sign-in`**
+  - Request body: strict JSON object `{ email, password }`. Unexpected
+    properties are rejected with `400 Bad Request`. Normalize `email` to
+    lowercase in the service and preserve `password` whitespace verbatim.
+  - Success (`200 OK`): verify the password for an active (`is_active = true`),
+    email-verified (`email_verified_at` is set) user. If
+    `PasswordService.needsRehash` indicates updated Argon2id parameters,
+    replace the stored hash transparently. Create one `user_sessions` row
+    storing only the one-way hash of a fresh, unpredictable session secret and
+    the derived `device_label`, set the `session` cookie with the attributes
+    above, and return:
+    `{ "user": { "id", "code", "name", "email", "phone", "isActive", "emailVerifiedAt" } }`
+    (`id` is a decimal string, `name` and `phone` are nullable strings, and
+    `emailVerifiedAt` is a UTC ISO-8601 string). If the request already carries
+    a valid `session` cookie, still issue a fresh `user_sessions` row and
+    replace the cookie (preventing session fixation), and revoke the previous
+    session row for that browser.
+  - Failure (`401 Unauthorized`): return the exact same `401` status and generic
+    message — `"Sign-in failed. Wait a moment before trying again, or use Forgot password."`
+    — for a wrong password, unknown email, unverified email, or blocked account
+    (`is_active = false`) to prevent account enumeration. Run a dummy Argon2id
+    verification when the email is unknown or the account has no
+    `user_passwords` row so response timing does not leak account existence.
+    Set no `Set-Cookie` header and create no `user_sessions` row.
+- **`GET /api/me`** (protected by `cookieAuth` session guard)
+  - Success (`200 OK`): validate the `session` cookie against an active user
+    and a `user_sessions` row that is not revoked (`revoked_at` is empty),
+    before `expires_at`, and within the 8-hour idle timeout from
+    `last_seen_at`. Update `last_seen_at` to the current time and return the
+    caller's profile:
+    `{ "id", "code", "name", "email", "phone", "isActive", "emailVerifiedAt" }`.
+  - Failure (`401 Unauthorized`): return `401` when the `session` cookie is
+    missing, unknown, revoked, past `expires_at`, past the idle timeout, or
+    when the user account is blocked (`is_active = false`).
+
+**Agreed example.** After Lena confirms her email, she calls
+`POST /api/auth/sign-in` from Chrome on Windows with her email and password.
+The server creates one `user_sessions` row with `device_label = "Chrome on Windows"`,
+sets the `HttpOnly; SameSite=Lax; Path=/; Max-Age=54000; Secure` cookie named
+`session`, and returns `200 OK` with `{ user: { ... } }`. Calling `GET /api/me`
+with that cookie updates `last_seen_at` and returns Lena's profile. Attempting
+to sign in with a wrong password, an unverified email, or a blocked account
+returns `401 Unauthorized` with `"Sign-in failed. Wait a moment before trying again, or use Forgot password."`
+and sets no cookie.
+
+### Session management HTTP contract (Stages 5–8)
+
+All four routes require `cookieAuth`. Mutating routes (`POST`, `DELETE`) also
+enforce the CSRF check described under [Browser sessions](#browser-sessions).
+
+- **`GET /api/me/sessions`** (Stage 5, `cookieAuth`)
+  - Returns `200 OK` with
+    `{ "sessions": [{ "id", "deviceLabel", "createdAt", "lastSeenAt", "isCurrent" }] }`
+    for the caller's usable sessions only (`revoked_at` empty, before
+    `expires_at`, within the 8-hour idle window). Mark the calling browser as
+    `isCurrent: true` and all others as `false`. `id` is a decimal string;
+    timestamps are UTC ISO-8601 strings.
+- **`POST /api/auth/sign-out`** (Stage 6, `cookieAuth` + CSRF)
+  - Sets `revoked_at` on the caller's current `user_sessions` row and clears
+    the `session` cookie. Leaves all other browser sessions usable.
+- **`DELETE /api/me/sessions/:id`** (Stage 7, `cookieAuth` + CSRF)
+  - Verifies the target session row belongs to the caller and sets `revoked_at`
+    on that row only. Returns `404 Not Found` without modifying anything if the
+    session does not exist or belongs to another user.
+- **`POST /api/me/sessions/sign-out-all`** (Stage 8, `cookieAuth` + CSRF)
+  - Revokes all active `user_sessions` rows for the caller (including the
+    current one) and clears the `session` cookie. Leaves other users' sessions
+    unaffected.
 
 ### Password recovery
 
@@ -349,7 +445,7 @@ Likely files (proposed): registration and session controllers, services and a se
 | 1. Register with email and password | Register Lena through the API with those two fields. | Registration is missing or requires a name. | One unverified account, a stored password hash, a verification email and no session. |
 | 2. Confirm email | Complete confirmation in a second browser and try an account request there. | Confirmation is missing or silently signs Lena in. | Email verified, link consumed once, sign-in page destination and confirmation message supplied, both browsers still signed out. |
 | 3. Sign in with a password | Sign in as verified, active Lena and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
-| 3a. Slow repeated password guesses | Enter five wrong passwords across two browsers. Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Lena can sign in and the count resets. Follow with a sixth wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
+| 3a. Slow repeated password guesses | Enter six wrong passwords across two browsers (tracked in PostgreSQL on `user_passwords`). Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Lena can sign in and the count resets. Follow with a seventh wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
 | 4. Use linked Google sign-in | Complete sign-in with Lena’s linked Google identity using a test provider. | Google completion does not create the shared browser session. | The cookie opens the same account. An unlinked email match alone grants no access. |
 | 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Lena’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
 | 6. Sign out here | Sign out on the laptop, then request the profile with its original cookie and with the phone cookie. | Laptop access persists or both requests fail. | Laptop cookie is cleared and rejected by the server. Phone still works. |
@@ -363,7 +459,11 @@ For each stage, run the first test and confirm it fails for the stated reason, i
 
 **Open questions before their affected stages**
 
-- Agree on API paths and field names for the dashboard actions. PR #10’s MCP fields and ordinary sign-out proposal remain proposals. The all-devices decision covers browser sessions.
+- The Stage 3 (`POST /api/auth/sign-in`, `GET /api/me`) and Stages 5–8
+  (`GET /api/me/sessions`, `POST /api/auth/sign-out`,
+  `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/sign-out-all`) HTTP
+  routes are agreed above. PR #10’s MCP fields and ordinary sign-out proposal
+  remain proposals. The all-devices decision covers browser sessions.
 - Decide where a user can add a display name later. In the later global settings feature, decide how a changed idle limit affects existing sessions.
 
 **Faethon comparison.** Its [login and logout routes](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/app/api/routes/auth.py) issue an access token after a password check and invalidate all tokens on ordinary logout. Its [login tests](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/tests/test_auth_permissions.py) cover successful login and temporary lockout. Modern adds email confirmation and tracks browsers separately so ordinary logout ends only one session.
