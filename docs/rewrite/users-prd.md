@@ -70,8 +70,8 @@ erDiagram
         timestamptz locked_until "optional"
     }
     user_external_accounts {
-        bigint user_id FK
-        text provider
+        bigint user_id PK,FK
+        text provider PK
         text provider_user_id
         timestamptz linked_at
         jsonb provider_metadata "optional"
@@ -119,19 +119,21 @@ in another table), and UK means a unique value.
   For Stage 3a backoff tracking, store consecutive wrong-password state in
   PostgreSQL on this table: `failed_attempts` (integer, default `0`) and
   `locked_until` (nullable `timestamptz`).
-- `user_external_accounts` stores one row per link. The pair
+- `user_external_accounts` stores one row per link with composite primary key
+  `(user_id, provider)` (no surrogate `id` column) and foreign key `user_id`
+  referencing `users.id` (`ON DELETE CASCADE`). The pair
   `(provider, provider_user_id)` must be unique. After the provider confirms
   sign-in, Buy Modern looks up that pair and follows `user_id` to the account.
-  The pair `(user_id, provider)` must also be unique, allowing each user one
-  account per provider. Link only after the user proves control. An email match
-  alone is insufficient.
+  The composite primary key also guarantees each user has at most one account
+  per provider. Link only after the user proves control. An email match alone
+  is insufficient.
 - `provider_metadata` is an optional JSON object for the linked account. Use
   SQL `NULL` when there is nothing to display. The only approved key is
-  `display_name` (text), for example `{"display_name": "Lena K."}`. Account
-  settings can show “Google · Lena K.” or simply “Google” when the name is
-  absent. Keep the Buy Modern profile name in `users.name`. Use the provider
-  and its account ID for sign-in. Exclude passwords, tokens and raw provider
-  responses from metadata.
+  `display_name` (text, capped at 100 characters), for example
+  `{"display_name": "Lena K."}`. Account settings can show “Google · Lena K.”
+  or simply “Google” when the name is absent. Keep the Buy Modern profile name
+  in `users.name`. Use the provider and its account ID for sign-in. Exclude
+  passwords, tokens and raw provider responses from metadata.
 - Removing a sign-in method requires another usable method to remain. All
   methods share the user's account status and permissions.
 
@@ -242,7 +244,14 @@ Unblocking sets the flag to true and requires a fresh sign-in.
 
 ## Sign-in and security
 
-- Count consecutive wrong passwords per account across browsers in PostgreSQL on `user_passwords` (`failed_attempts`, `locked_until`). After six wrong passwords, wait 30 seconds before accepting another password attempt. The attempt limit uses a fixed default of `6` initially and will later become an application-wide setting in the [settings PRD](settings-prd.md) (not overridable by users). Each further failed attempt after the wait doubles the delay, up to 15 minutes. Successful password sign-in resets `failed_attempts` to `0` and clears `locked_until`. Existing sessions and password recovery stay available during the wait. On failed password sign-in, show “Sign-in failed. Wait a moment before trying again, or use Forgot password.” Use the same message for an unknown email. Send no email alert for failed attempts.
+- Count consecutive wrong passwords per account across browsers in PostgreSQL on `user_passwords` (`failed_attempts`, `locked_until`).
+  - The attempt limit defaults to `6` consecutive wrong passwords and is treated as an application-wide restriction in the [settings PRD](settings-prd.md) (not overridable by users). Isolate it behind a dedicated application-settings constant/config seam in Stage 3a so the later settings release can back it from PostgreSQL application settings without rewriting sign-in logic.
+  - Backoff schedule for `failed_attempts >= 6`: wait `min(30 * 2^(failed_attempts - 6), 900)` seconds before accepting another password attempt (`6` → 30 s, `7` → 60 s, `8` → 120 s, `9` → 240 s, `10` → 480 s, `11+` → 900 s / 15-minute cap).
+  - During an active wait (`now < locked_until`): run a dummy Argon2id verification for timing parity, return the exact same `401 Unauthorized` and generic message — “Sign-in failed. Wait a moment before trying again, or use Forgot password.” — with **no** `Retry-After` header, and do **not** increment `failed_attempts` or extend `locked_until`.
+  - At or after `locked_until`: evaluate the attempt normally. Successful password sign-in resets `failed_attempts` to `0` and clears `locked_until`. A failed attempt increments `failed_attempts` and sets the next doubled `locked_until`.
+  - Track backoff state only on verified (`email_verified_at` is set), active (`is_active = true`) accounts that have a `user_passwords` row. Unverified, blocked, and unknown-email attempts return the same generic `401` message without mutating backoff state.
+  - Update `user_passwords` backoff state atomically using row-level locking (`SELECT ... FOR UPDATE` or an atomic conditional transaction) while running Argon2id CPU work outside long-held database locks, so parallel wrong guesses across browsers cannot lose increments.
+  - Existing sessions and password recovery stay available during the wait. A completed password reset also resets `failed_attempts` to `0` and clears `locked_until`. Send no email alert for failed attempts.
 - Support email and password and Google as sign-in methods. A user can link
   Google to an existing email-and-password account and use either method to
   sign in to that same account. Provider identifiers and password credentials
@@ -333,29 +342,157 @@ to sign in with a wrong password, an unverified email, or a blocked account
 returns `401 Unauthorized` with `"Sign-in failed. Wait a moment before trying again, or use Forgot password."`
 and sets no cookie.
 
+### Google OAuth sign-in, registration, and linking HTTP contract (Stages 4a–4b)
+
+Use server-side OAuth 2.0 / OIDC Authorization Code + PKCE (`S256`) redirects
+so `GOOGLE_CLIENT_SECRET` stays strictly on the server and the flow works with
+the `SameSite=Lax` `session` cookie.
+
+- **Configuration and test seam:**
+  - Read `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, and
+    `OAUTH_STATE_SECRET` (HMAC-SHA256 signing key for short-lived cookies) from
+    environment configuration / secret manager, documented in `.env.example`.
+    They are deployment configuration, not editable application settings (see
+    [settings PRD](settings-prd.md)).
+  - Place Google OAuth URL building, code exchange, and ID-token verification
+    behind an injectable `GoogleOAuthProvider` interface so production uses
+    Google OIDC and Jest integration tests inject a deterministic fake provider
+    without network calls.
+  - Store transient flow state in an HMAC-signed cookie named `oauth_state`
+    (`HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600`, `Secure`
+    controlled by the same `SESSION_COOKIE_SECURE` rule as `session`) carrying
+    `{ state, nonce, codeVerifier, flow: 'sign_in' | 'link', userId? }`.
+- **Stage 4a — Google sign-in and registration:**
+  - **`GET /api/auth/google`** (`operationId: 'startGoogleSignIn'`)
+    - Issues the signed `oauth_state` cookie (`flow: 'sign_in'`) and responds
+      `302 Found` redirecting to Google's authorization URL with `state`,
+      `nonce`, and PKCE `S256` `code_challenge`.
+  - **`GET /api/auth/google/callback`** (`operationId: 'completeGoogleAuth'`)
+    - Validates and clears `oauth_state`, exchanges `code`, and verifies the ID
+      token (`sub`, `email`, `email_verified`, optional `name`) through
+      `GoogleOAuthProvider`.
+    - **Linked `(google, sub)` found:** if the account is blocked
+      (`is_active = false`) or unverified (`email_verified_at` is null),
+      redirect `302` to `/sign-in?error=google_sign_in_failed` with no
+      `session` cookie. Otherwise create a `user_sessions` row (rotating and
+      revoking any existing valid `session` cookie to prevent session
+      fixation), set the `session` cookie, and redirect `302` to `/`.
+    - **Unlinked `(google, sub)` matching an existing `users.email`
+      (case-insensitive):** do **not** auto-link; redirect `302` to
+      `/sign-in?error=google_account_not_linked` with no `session` cookie so
+      the UI asks the user to sign in first and link Google from settings.
+    - **Unlinked `(google, sub)` with a new email:** create `users` (lowercase
+      `email`, generated `US` code, copying Google `name` into `users.name`
+      once when present) and `user_external_accounts` (`provider = 'google'`,
+      `provider_user_id = sub`, `provider_metadata = { display_name }` capped
+      at 100 characters or SQL `NULL`) in one transaction:
+      - If Google `email_verified === true`: set `email_verified_at = now`,
+        create one `user_sessions` row, set the `session` cookie, and redirect
+        `302` to `/`. *(Writing the audit notification waits until
+        `audit_entries` is implemented, matching Stage 2 `verify-email`.)*
+      - If Google `email_verified === false`: leave `email_verified_at = null`,
+        send the standard `verify_email` link, set no `session` cookie, and
+        redirect `302` to `/sign-in?notice=verify_email_required`.
+    - **Invalid, expired, cancelled callback or state mismatch:** clear
+      `oauth_state` and redirect `302` to `/sign-in?error=google_sign_in_failed`
+      with no `session` cookie.
+- **Stage 4b — Link and unlink Google in account settings (requires Stage 4a + Stage 6 CSRF):**
+  - **`POST /api/me/external-accounts/google/start`** (`operationId: 'startGoogleAccountLink'`, `cookieAuth` + CSRF)
+    - Issues `oauth_state` (`flow: 'link'`, bound to the caller's `userId`) and
+      returns `200 OK` with `{ "authorizationUrl": "..." }`.
+  - **`GET /api/auth/google/callback` (`flow: 'link'` branch):**
+    - Requires the caller to remain signed in as the exact same `userId` stored
+      in `oauth_state`. Verifies neither `(google, sub)` nor
+      `(userId, 'google')` is already linked; on mismatch or conflict, clears
+      `oauth_state` and redirects `302` to
+      `/settings/account?google_link_error=...`.
+    - Otherwise sets a 5-minute HMAC-signed `google_link_pending` cookie
+      (`HttpOnly; SameSite=Lax; Path=/api/me/external-accounts/google; Max-Age=300`,
+      `Secure` matching `SESSION_COOKIE_SECURE`) holding
+      `{ userId, providerUserId, displayName }`, clears `oauth_state`, and
+      redirects `302` to `/settings/account?google_link=confirm`.
+  - **`POST /api/me/external-accounts/google/confirm`** (`operationId: 'confirmGoogleAccountLink'`, `cookieAuth` + CSRF)
+    - Validates `google_link_pending` matches the caller's `userId`, inserts
+      the `user_external_accounts` row, clears the pending cookie, and returns
+      `200 OK` with `{ "provider": "google", "displayName": string | null, "linkedAt": string }`
+      (`displayName` nullable, `linkedAt` UTC ISO-8601). Returns
+      `400 Bad Request` if the pending cookie is missing, expired, or invalid,
+      and `409 Conflict` if the Google account or user link already exists.
+  - **`DELETE /api/me/external-accounts/google`** (`operationId: 'unlinkGoogleAccount'`, `cookieAuth` + CSRF)
+    - Rejects with `400 Bad Request` if the caller has no `user_passwords` row
+      (no other usable sign-in method remains). Returns `404 Not Found` if no
+      Google link exists. Otherwise deletes the `user_external_accounts` row
+      and returns `200 OK` with `{ "message": "Google account unlinked." }`.
+  - Adding a password for Google-only users remains deferred to a later stage.
+
+**Agreed example.** Lena already has a verified email-and-password account. If
+she starts `GET /api/auth/google` with an unlinked Google identity sharing her
+email, the callback creates no session and redirects to
+`/sign-in?error=google_account_not_linked`. She signs in with her password,
+calls `POST /api/me/external-accounts/google/start`, completes the Google
+callback (redirecting to `/settings/account?google_link=confirm`), and confirms
+via `POST /api/me/external-accounts/google/confirm`. Afterward she can sign in
+with either her password or Google to reach the same account, and can unlink
+Google because her password row remains usable.
+
 ### Session management HTTP contract (Stages 5–8)
 
 All four routes require `cookieAuth`. Mutating routes (`POST`, `DELETE`) also
-enforce the CSRF check described under [Browser sessions](#browser-sessions).
+enforce the CSRF guard below. Responses use JSON bodies (`200 OK`) so
+[`openapi/openapi.json`](../../openapi/openapi.json) carries concrete
+`application/json` examples per [docs/openapi.md](../openapi.md).
 
-- **`GET /api/me/sessions`** (Stage 5, `cookieAuth`)
+- **`GET /api/me/sessions`** (Stage 5, `operationId: 'listMySessions'`, `cookieAuth`)
+  - Updates `last_seen_at = now` on the calling session through the Stage 3
+    session guard.
   - Returns `200 OK` with
     `{ "sessions": [{ "id", "deviceLabel", "createdAt", "lastSeenAt", "isCurrent" }] }`
     for the caller's usable sessions only (`revoked_at` empty, before
-    `expires_at`, within the 8-hour idle window). Mark the calling browser as
-    `isCurrent: true` and all others as `false`. `id` is a decimal string;
-    timestamps are UTC ISO-8601 strings.
-- **`POST /api/auth/sign-out`** (Stage 6, `cookieAuth` + CSRF)
-  - Sets `revoked_at` on the caller's current `user_sessions` row and clears
-    the `session` cookie. Leaves all other browser sessions usable.
-- **`DELETE /api/me/sessions/:id`** (Stage 7, `cookieAuth` + CSRF)
-  - Verifies the target session row belongs to the caller and sets `revoked_at`
-    on that row only. Returns `404 Not Found` without modifying anything if the
-    session does not exist or belongs to another user.
-- **`POST /api/me/sessions/sign-out-all`** (Stage 8, `cookieAuth` + CSRF)
-  - Revokes all active `user_sessions` rows for the caller (including the
-    current one) and clears the `session` cookie. Leaves other users' sessions
-    unaffected.
+    `expires_at`, within the 8-hour idle window), sorted by
+    `lastSeenAt DESC, id DESC`. Mark the calling browser as `isCurrent: true`
+    and all others as `false`. `id` is a decimal string; timestamps are UTC
+    ISO-8601 strings.
+- **`POST /api/auth/sign-out`** (Stage 6, `operationId: 'signOut'`, `cookieAuth` + CSRF)
+  - Sets `revoked_at = now` on the caller's current `user_sessions` row, clears
+    the `session` cookie with matching attributes
+    (`HttpOnly; SameSite=Lax; Path=/; Max-Age=0` and the same `Secure` rule as
+    sign-in), and returns `200 OK` with `{ "message": "Signed out." }`. Leaves
+    all other browser sessions usable.
+- **`DELETE /api/me/sessions/:id`** (Stage 7, `operationId: 'revokeMySession'`, `cookieAuth` + CSRF)
+  - Validates `:id` is a positive decimal integer (`400 Bad Request` if
+    malformed).
+  - Verifies the target session row belongs to the caller and is currently
+    usable (`revoked_at` empty, before `expires_at`, within the 8-hour idle
+    window). Returns `404 Not Found` without modifying anything if the session
+    does not exist, is already unusable, or belongs to another user.
+  - Sets `revoked_at = now` on that row only. If the target is the caller's own
+    current session, also clears the `session` cookie with matching attributes.
+    Returns `200 OK` with `{ "message": "Session ended." }`.
+- **`POST /api/me/sessions/sign-out-all`** (Stage 8, `operationId: 'signOutAllSessions'`, `cookieAuth` + CSRF)
+  - Revokes all non-revoked `user_sessions` rows for the caller (including the
+    current one), clears the `session` cookie with matching attributes, and
+    returns `200 OK` with `{ "message": "Signed out of all devices." }`. Leaves
+    other users' sessions unaffected.
+
+#### CSRF guard contract (introduced in Stage 6)
+
+Apply a reusable CSRF guard to all authenticated state-changing routes (`POST`,
+`PUT`, `PATCH`, `DELETE`), starting with `POST /api/auth/sign-out`. Pre-session
+routes (`POST /api/auth/register`, `POST /api/auth/verify-email`,
+`POST /api/auth/sign-in`) are excluded.
+
+- Configure allowed origins via comma-separated `ALLOWED_ORIGINS` (defaulting
+  to the origin of `APP_BASE_URL`), documented in `.env.example`.
+- Fail closed with `403 Forbidden`
+  (`{ "statusCode": 403, "message": "Cross-site request blocked.", "error": "Forbidden" }`)
+  unless **both** checks pass:
+  1. If `Sec-Fetch-Site` is present, its value is `same-origin` — or `Origin`
+     explicitly matches a configured `ALLOWED_ORIGINS` entry (supporting
+     cross-port local development).
+  2. `Origin` (or `Referer`'s origin when `Origin` is absent) is present and
+     matches an entry in `ALLOWED_ORIGINS`.
+- Requests missing all three headers (`Sec-Fetch-Site`, `Origin`, `Referer`)
+  are rejected with `403 Forbidden`.
 
 ### Password recovery
 
@@ -400,10 +537,12 @@ For the [first MCP exercise](../mcp-server.md#first-exercise-accounts-and-sessio
 
 Return a `sessions` list with the device label and last-seen time of each usable browser session. An authorized caller with no usable browser sessions receives an empty list. Missing, expired or revoked MCP access requires authorization. An unavailable API returns an error. Omit credentials and session secrets from every result.
 
-**Proposed API and tool fields.** `GET /api/me/sessions` takes no user ID.
-The account screen receives `device_label`, `created_at` (sign-in time) and
-`last_seen_at` for each session. Times are UTC timestamps. The tool returns
-only the two fields in this example:
+**Proposed API and tool fields.** The agreed HTTP route `GET /api/me/sessions`
+takes no user ID and returns camelCase items (`id`, `deviceLabel`, `createdAt`,
+`lastSeenAt`, `isCurrent`) with UTC ISO-8601 timestamps (see
+[Session management HTTP contract](#session-management-http-contract-stages-58)).
+The proposed MCP tool `list_my_sessions` projects each item down to the two
+fields in this example:
 
 ```json
 {"sessions":[{"device_label":"Chrome on Windows","last_seen_at":"2026-12-20T07:00:00Z"}]}
@@ -446,9 +585,10 @@ Likely files (proposed): registration and session controllers, services and a se
 | 2. Confirm email | Complete confirmation in a second browser and try an account request there. | Confirmation is missing or silently signs Lena in. | Email verified, link consumed once, sign-in page destination and confirmation message supplied, both browsers still signed out. |
 | 3. Sign in with a password | Sign in as verified, active Lena and request her profile using the returned cookie. | No session is issued or recognized. | Profile access works and one server-side row stores only the hash of the browser secret. Follow with wrong-password, unverified and blocked cases: no session. |
 | 3a. Slow repeated password guesses | Enter six wrong passwords across two browsers (tracked in PostgreSQL on `user_passwords`). Try the correct password before and at the 30-second deadline. | The service accepts the password during the wait or fails to reset the count on success. | No new session before the deadline. At the deadline Lena can sign in and the count resets. Follow with a seventh wrong password after the first wait and verify a one-minute wait, then doubling delays capped at 15 minutes. Verify existing sessions and recovery still work. Check the same failure message for a wrong password, an active wait and an unknown email. Check that the test inbox receives no failure alert. |
-| 4. Use linked Google sign-in | Complete sign-in with Lena’s linked Google identity using a test provider. | Google completion does not create the shared browser session. | The cookie opens the same account. An unlinked email match alone grants no access. |
+| 4a. Sign in and register with Google | Complete Google OAuth sign-in and registration via the test `GoogleOAuthProvider` (linked identity, unlinked email match, new verified email, and new unverified email). | Google callback routes or `user_external_accounts` are missing. | Linked identity creates/rotates the shared browser session; unlinked email match rejects without auto-linking; new verified Google email creates user + link + session (audit deferred until `audit_entries` exists); unverified Google email sends `verify_email` and stays signed out. |
+| 4b. Link and unlink Google in account settings | From a signed-in password account, start/complete/confirm Google linking (after Stage 6 CSRF), sign in with both methods, then test unlink with and without a password. | Linking/unlinking routes or the last-method guard are missing. | Confirmation persists `user_external_accounts` only for the same signed-in user; unlinking succeeds when a password exists and returns `400` for a Google-only account. |
 | 5. List independent sessions | Sign in from two browsers and list sessions from the phone, with another user also signed in. | Listing is missing, mixes users or cannot identify the caller’s browser. | Both of Lena’s browsers work. Only her usable entries appear with label, start, last use and the correct current marker. |
-| 6. Sign out here | Sign out on the laptop, then request the profile with its original cookie and with the phone cookie. | Laptop access persists or both requests fail. | Laptop cookie is cleared and rejected by the server. Phone still works. |
+| 6. Sign out here (and CSRF guard) | Sign out on the laptop with valid origin headers, then request the profile with its original cookie and with the phone cookie; also verify cross-site and headerless mutating requests fail with `403`. | Laptop access persists, both requests fail, or CSRF protection is missing. | Laptop cookie is cleared and rejected by the server. Phone still works. Invalid/missing CSRF headers return `403 Forbidden`. |
 | 7. End a selected session | Give two browsers the same device label. From one, end the other by its session identifier, then list and try both sessions. | Targeted revocation is missing. | Only the calling browser remains usable and listed. Follow with an attempt against another user’s session and verify it stays usable. |
 | 8. Sign out everywhere | From the phone sign out of all devices, then retry both cookies. | Only the caller’s current session ends. | Both cookies fail, the phone cookie is cleared and another user stays signed in. |
 | 9. Expire idle sessions | Record laptop actions at 10:00 and 10:02 AM. Check expiry against 6:02 PM while the phone remains active. Simulate an automatic laptop refresh during the idle window. | The laptop expires early or survives the idle deadline. | Last use is 10:02 AM and the idle deadline is 6:02 PM. At that time the laptop requires sign-in, its entry disappears and the phone still works. Also check activity before the deadline extends only that browser’s idle window. |
@@ -459,11 +599,17 @@ For each stage, run the first test and confirm it fails for the stated reason, i
 
 **Open questions before their affected stages**
 
-- The Stage 3 (`POST /api/auth/sign-in`, `GET /api/me`) and Stages 5–8
+- The Stage 3 (`POST /api/auth/sign-in`, `GET /api/me`), Stage 3a
+  (wrong-password backoff on `user_passwords` with fixed default limit `6`),
+  Stages 4a–4b (`GET /api/auth/google`, `GET /api/auth/google/callback`,
+  `POST /api/me/external-accounts/google/start`,
+  `POST /api/me/external-accounts/google/confirm`,
+  `DELETE /api/me/external-accounts/google`), and Stages 5–8
   (`GET /api/me/sessions`, `POST /api/auth/sign-out`,
-  `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/sign-out-all`) HTTP
-  routes are agreed above. PR #10’s MCP fields and ordinary sign-out proposal
-  remain proposals. The all-devices decision covers browser sessions.
+  `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/sign-out-all`, plus
+  the CSRF guard) HTTP contracts are agreed above. PR #10’s MCP tool field
+  projection and ordinary sign-out proposal remain proposals. The all-devices
+  decision covers browser sessions.
 - Decide where a user can add a display name later. In the later global settings feature, decide how a changed idle limit affects existing sessions.
 
 **Faethon comparison.** Its [login and logout routes](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/app/api/routes/auth.py) issue an access token after a password check and invalidate all tokens on ordinary logout. Its [login tests](https://github.com/EgorArutiunean/faethon-system/blob/main/backend/tests/test_auth_permissions.py) cover successful login and temporary lockout. Modern adds email confirmation and tracks browsers separately so ordinary logout ends only one session.
