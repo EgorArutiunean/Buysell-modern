@@ -147,6 +147,8 @@ independently. Record the reason and operation mapping in the PRD.
 | `supplier_products` | `products` | Matched and unmatched supplier products share catalog permissions. No separate `supplier_products.*` grants. |
 | `files` | `files` | Shared uploads have their own lifecycle. Upload uses `files.create`; metadata and content access use `files.read`, subject to the file visibility rules below. File deletion is unavailable in the first version. |
 | `file_links` | Target record's update permission plus `files.read` | Linking and unlinking use the same permissions. For example, linking a visible file to a product needs `products.update` and `files.read`. Add a separate link permission later only if needed. |
+| `users` | `users.read`, `users.update` | Administrator-only initially. Includes listing/viewing users and blocking/unblocking accounts (`users.update`, with self-block forbidden); see [users PRD](users-prd.md#admin-user-and-session-management-http-contract-stage-11). |
+| `user_sessions` | `user_sessions.read`, `user_sessions.revoke` | Administrator-only initially for viewing and revoking another user's browser sessions. Kept separate from `users` so session management is explicitly controlled; see [users PRD](users-prd.md#permissions). |
 
 For product-unit and barcode changes, removing a child is an update to the
 product, not a grant of `products.delete`. A child operation must also meet its
@@ -168,6 +170,9 @@ Directors and administrators receive `audit_entries.read` for the company-wide
 log summaries and business descriptions. Only administrators also receive
 `audit_entries.read_diagnostics` for diagnostic previews and full technical
 details. See the [audit log permissions](audit-log-prd.md#permissions).
+Only `administrator` receives `users.read`, `users.update`,
+`user_sessions.read`, and `user_sessions.revoke` initially; see the
+[users PRD permissions](users-prd.md#permissions).
 
 All business roles and the administrator receive `currencies.read`. Only
 the administrator receives `currencies.create`, `currencies.update` and
