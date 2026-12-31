@@ -144,10 +144,10 @@ also uses `user_id = 42`. Google is the only external provider in the first rele
 
 ### Emailed action links
 
-Use one `user_action_tokens` row per emailed link. Its `purpose` is either
-`verify_email` or `reset_password`. The `email` field holds the address the
-link was sent to. Store a unique one-way hash of the link secret in
-`token_hash`. Record when the link was issued and when it expires.
+Use one `user_action_tokens` row per emailed link. Its `purpose` is
+`verify_email`, `reset_password`, or `add_password`. The `email` field holds
+the address the link was sent to. Store a unique one-way hash of the link
+secret in `token_hash`. Record when the link was issued and when it expires.
 
 Accept a link only for its stated purpose, before expiry and while `used_at`
 is empty. Opening the link leaves it available. Completing the action and
@@ -162,8 +162,14 @@ and mark the link used together.
 The verification-link lifetime is an application-wide setting. See the
 [settings PRD](settings-prd.md). A person cannot override it. The default is
 1 hour (3,600 seconds). Sending another verification link for the same address
-invalidates the previous unused link. The password reset link stays a fixed
-15 minutes and is not that setting.
+invalidates the previous unused link. Password reset (`reset_password`) and
+add-password (`add_password`) links use the separate **Password reset link
+lifetime** application-wide setting in the [settings PRD](settings-prd.md)
+(default 15 minutes / 900 seconds, not user-overridable; isolated behind an
+application-settings constant/config seam initially). Both the HTTP confirmation
+response and the emailed message include the configured lifetime (for example,
+`"It expires in 15 minutes."`). Sending another link of the same purpose for
+the same user invalidates the previous unused link of that purpose.
 
 ### Browser sessions
 
@@ -194,6 +200,13 @@ signed in until the absolute end, so a work shift stays signed in and a terminal
 left unused signs out the same day. A session row is kept for 30 days after it
 becomes unusable, then deleted. It is unusable when `revoked_at` is set, when
 `expires_at` has passed, or when `last_seen_at` is outside the idle timeout.
+An idempotent `SessionRetentionService.purgeExpiredSessions(now)` executes one
+set-based `DELETE` on `user_sessions` for rows where `revoked_at <= now - retention`,
+`expires_at <= now - retention`, or `last_seen_at <= now - (idle_timeout + retention)`.
+Run it daily via an in-process NestJS scheduled job (`@nestjs/schedule`, for
+example at `03:00 UTC`, with no Redis or external worker required) and expose
+an internal CLI/maintenance invocation for manual runs. Use the injected `CLOCK`
+so Jest tests verify exact 30-day boundaries deterministically.
 
 The browser sends the secret in a cookie named `session` (matching `cookieAuth`
 in the [OpenAPI and Swagger guide](../openapi.md)) with these attributes:
@@ -531,15 +544,112 @@ routes (`POST /api/auth/register`, `POST /api/auth/verify-email`,
 - Requests missing all three headers (`Sec-Fetch-Site`, `Origin`, `Referer`)
   are rejected with `403 Forbidden`.
 
-### Password recovery
+### Password recovery and password management HTTP contract
 
 1. The user selects **Forgot password?** and enters their email address.
-2. The application shows the same confirmation whether or not that address has
-   an account. It sends the reset link only when the address belongs to an
-   account. The link expires 15 minutes after it is sent.
+2. The application shows the same confirmation — including the configured
+   **Password reset link lifetime** (default 15 minutes) — whether or not that
+   address has an account. It sends the reset link only when the address
+   belongs to an eligible account, and the email states the same expiry window.
 3. The user opens the link and sets a new password.
-4. The application ends the user's existing sessions; other devices must sign
-   in again.
+4. The application ends the user's existing sessions and clears any active
+   wrong-password backoff; other devices must sign in again.
+
+- **`POST /api/auth/forgot-password`** (`operationId: 'requestPasswordReset'`, public, strict `{ email }`)
+  - Normalizes `email` to lowercase. Always returns `200 OK` with
+    `{ "message": "If an account exists for that email, a password reset link has been sent. It expires in <N> minutes." }`
+    (substituting the configured **Password reset link lifetime**, e.g.
+    `15 minutes`, to prevent account enumeration).
+  - Sends a single-use `reset_password` token (invalidating prior unused
+    `reset_password` tokens for that user, with the configured expiry stated in
+    the email body) only when the account is active (`is_active = true`),
+    verified (`email_verified_at` is set), and has a `user_passwords` row.
+- **`POST /api/auth/reset-password`** (`operationId: 'resetPassword'`, public, strict `{ token, newPassword }`)
+  - Validates `newPassword` (`8–128` characters, whitespace preserved verbatim).
+  - In one database transaction: consumes the single-use `reset_password`
+    token, updates `password_hash` and `password_changed_at`, resets
+    `failed_attempts = 0` and `locked_until = null`, and revokes all
+    `user_sessions` rows for that user. Clears any `session` cookie on the
+    response.
+  - Returns `200 OK` with
+    `{ "message": "Password updated. You can now sign in.", "redirectTo": "/sign-in" }`.
+    Returns `400 Bad Request` on invalid, expired, used, or wrong-purpose token.
+- **`POST /api/me/password/change`** (`operationId: 'changeMyPassword'`, `cookieAuth` + CSRF, strict `{ currentPassword, newPassword }`)
+  - Requires an existing `user_passwords` row (`400 Bad Request` for Google-only
+    accounts) and verifies `currentPassword` (`400 Bad Request` on mismatch).
+  - Updates `password_hash` and `password_changed_at`, resets `failed_attempts = 0`
+    and `locked_until = null`, and revokes all **other** `user_sessions` rows
+    for the caller while keeping the current browser signed in.
+  - Returns `200 OK` with `{ "message": "Password updated." }`.
+- **`POST /api/me/password/add/start`** (`operationId: 'startAddPassword'`, `cookieAuth` + CSRF)
+  - Rejects with `409 Conflict` if the caller already has a `user_passwords`
+    row. Otherwise invalidates prior unused `add_password` tokens, issues a
+    single-use `add_password` token using the configured **Password reset link
+    lifetime** (default 15 minutes), and emails it to `users.email` (stating
+    the configured expiry in the email body).
+  - Returns `200 OK` with
+    `{ "message": "Check your email to confirm adding a password. The link expires in <N> minutes." }`.
+- **`POST /api/me/password/add/confirm`** (`operationId: 'confirmAddPassword'`, `cookieAuth` + CSRF, strict `{ token, newPassword }`)
+  - Consumes the single-use `add_password` token matching the caller's `userId`
+    and `users.email`, inserts `user_passwords`, and returns `200 OK` with
+    `{ "message": "Password added." }`.
+  - Returns `400 Bad Request` if the token is invalid, expired, used, or
+    mismatched; `409 Conflict` if a password already exists.
+
+### Profile and email-change HTTP contract
+
+- **`PATCH /api/me`** (`operationId: 'updateMyProfile'`, `cookieAuth` + CSRF, strict `{ name?, phone? }`)
+  - Accepts optional `name` (nullable string, max 120 characters) and optional
+    `phone` (nullable string, max 32 characters). Requires at least one field
+    (`400 Bad Request` for an empty object).
+  - Updates `users.name` / `users.phone` and `users.updated_at`, returning
+    `200 OK` with the standard `GET /api/me` profile shape.
+- **`POST /api/me/email-change`** (`operationId: 'requestEmailChange'`, `cookieAuth` + CSRF, strict `{ email }`)
+  - Normalizes `email` to lowercase. Returns `400 Bad Request` if identical to
+    the caller's current `users.email`, and `409 Conflict` if already owned by
+    another account.
+  - Invalidates prior unused `verify_email` tokens for the caller, creates a
+    `verify_email` token using **Verification link lifetime** (default 1 hour)
+    with the proposed address in `user_action_tokens.email`, emails the
+    confirmation link to the proposed address, and leaves `users.email`
+    unchanged until confirmed.
+  - Confirmation reuses Stage 2's `POST /api/auth/verify-email` (which updates
+    `users.email`, `email_verified_at`, and `updated_at` in one transaction),
+    keeping the caller's existing browser sessions active.
+
+### Admin user and session management HTTP contract (Stage 11)
+
+Prerequisite: `user_roles` table and permission guard per the
+[permissions standard](permissions-standard.md). Every admin route requires
+`cookieAuth`, the listed permission code (granted to `administrator` only
+initially; `403 Forbidden` if missing), and the Stage 6 CSRF guard on `POST`
+and `DELETE` routes. Non-numeric `:id` or `:sessionId` returns
+`400 Bad Request`; unknown user or session returns `404 Not Found`. Audit log
+entries wait until `audit_entries` is implemented.
+
+- **`GET /api/admin/users`** (`operationId: 'listUsers'`, `cookieAuth`, `users.read`)
+- **`GET /api/admin/users/:id`** (`operationId: 'getUserById'`, `cookieAuth`, `users.read`)
+- **`POST /api/admin/users/:id/block`** (`operationId: 'blockUser'`, `cookieAuth` + CSRF, `users.update`)
+  - Forbids blocking the caller's own account (`400 Bad Request`).
+  - Sets `is_active = false` and revokes all active `user_sessions` rows for
+    that user in **one database transaction**.
+- **`POST /api/admin/users/:id/unblock`** (`operationId: 'unblockUser'`, `cookieAuth` + CSRF, `users.update`)
+  - Sets `is_active = true` only; previously revoked sessions stay revoked.
+- **`GET /api/admin/users/:id/sessions`** (`operationId: 'listUserSessions'`, `cookieAuth`, `user_sessions.read`)
+  - Lists the target user's currently usable browser sessions.
+- **`DELETE /api/admin/users/:id/sessions/:sessionId`** (`operationId: 'revokeUserSession'`, `cookieAuth` + CSRF, `user_sessions.revoke`)
+  - Revokes one usable session belonging to `:id` (`404 Not Found` if missing,
+    already unusable, or owned by a different user).
+- **`POST /api/admin/users/:id/sessions/sign-out-all`** (`operationId: 'revokeAllUserSessions'`, `cookieAuth` + CSRF, `user_sessions.revoke`)
+  - Revokes all active sessions belonging to `:id`.
+
+**Agreed example.** An administrator with `users.update` calls
+`POST /api/admin/users/42/block` while Lena has two active browser sessions.
+In one transaction the server sets `is_active = false` and revokes both
+sessions so neither cookie works. Calling `POST /api/admin/users/42/unblock`
+restores `is_active = true`, but Lena must sign in again. If the administrator
+calls `block` with their own user ID, the server rejects it with
+`400 Bad Request`.
 
 ## Permissions
 
@@ -554,19 +664,32 @@ roles. It grants only these actions on the user's own account:
   the sign-in rules above.
 
 Only an administrator can block or unblock an account, and can view or end
-another user's sessions. Other roles cannot.
+another user's sessions. Other roles cannot. The initial admin permission codes
+(granted to `administrator` only) are:
 
-The server enforces that these actions apply only to the signed-in user's own
-account. The role grants no access to other users or business data, including
-products, files, documents and financial information. Registration does not
-automatically grant a business role. An administrator can assign one or more
-additional roles; their permissions combine with the base role. A user without
-a business role can sign in and manage their own account only.
+- `users.read` — list and view user accounts (`GET /api/admin/users`,
+  `GET /api/admin/users/:id`).
+- `users.update` — block and unblock accounts
+  (`POST /api/admin/users/:id/block`, `POST /api/admin/users/:id/unblock`;
+  self-block forbidden).
+- `user_sessions.read` — view another user's usable sessions
+  (`GET /api/admin/users/:id/sessions`).
+- `user_sessions.revoke` — end one or all of another user's sessions
+  (`DELETE /api/admin/users/:id/sessions/:sessionId`,
+  `POST /api/admin/users/:id/sessions/sign-out-all`).
+
+The server enforces that own-account actions apply only to the signed-in user's
+own account. The `authenticated` role grants no access to other users or
+business data, including products, files, documents and financial information.
+Registration does not automatically grant a business role. An administrator can
+assign one or more additional roles; their permissions combine with the base
+role. A user without a business role can sign in and manage their own account
+only.
 
 For example, a newly registered user cannot list products or access another
 user's account. After receiving the manager role, they gain its business
-permissions while retaining their own-account access. Permission codes and the
-mechanism for granting the automatic base role remain to be designed.
+permissions while retaining their own-account access. The mechanism for
+granting the automatic `authenticated` base role remains to be designed.
 
 ## Proposed MCP session lookup
 
@@ -646,10 +769,13 @@ For each stage, run the first test and confirm it fails for the stated reason, i
   `GET /api/me/external-accounts`,
   `POST /api/me/external-accounts/google/start`,
   `POST /api/me/external-accounts/google/confirm`,
-  `DELETE /api/me/external-accounts/google`), and Stages 5–8
+  `DELETE /api/me/external-accounts/google`), Stages 5–8
   (`GET /api/me/sessions`, `POST /api/auth/sign-out`,
   `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/sign-out-all`, plus
-  the CSRF guard) HTTP contracts are agreed above. PR #10’s MCP tool field
+  the CSRF guard), password recovery and password management (with
+  **Password reset link lifetime** in application settings, default 15 minutes),
+  profile and email-change routes, session retention cleanup, and Stage 11
+  admin contracts/permissions are agreed above. PR #10’s MCP tool field
   projection and ordinary sign-out proposal remain proposals. The all-devices
   decision covers browser sessions.
 - Decide where a user can add a display name later. In the later global settings feature, decide how a changed idle limit affects existing sessions.
