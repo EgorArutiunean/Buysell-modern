@@ -68,7 +68,12 @@ Start an issue (manually via an agent or through an automated poller) only when 
 
 Because this repository is public, any GitHub user can open issues or post comments. Relying on the `ready` label alone is not enough to prevent prompt injection: an external author can edit their original issue body **after** a maintainer applies `ready`, and outsiders can post comments on any unlocked issue. Apply all of the following defenses together:
 
-1. **Trusted-author allowlist and comment filtering:** Agents and pollers must only pick up issues whose author has `author_association` set to `OWNER`, `MEMBER`, or `COLLABORATOR`. Before passing an issue thread to an LLM, drop every comment authored by anyone outside that set.
+1. **Trusted-author allowlist and comment filtering:** Agents and pollers must only pick up issues whose author has `author_association` set to `OWNER`, `MEMBER`, or `COLLABORATOR`. Use [`tools/fetch-ready-issue.mjs`](../tools/fetch-ready-issue.mjs) instead of raw `gh issue view` so untrusted authors, disallowed labels, open dependencies, and untrusted comments are filtered out in code before an LLM sees them:
+
+   ```sh
+   node tools/fetch-ready-issue.mjs --list
+   node tools/fetch-ready-issue.mjs <issue-number>
+   ```
 2. **Automatic issue locking on `ready`:** [`.github/workflows/lock-ready-issues.yml`](../.github/workflows/lock-ready-issues.yml) runs whenever `ready` is added to an issue. If the author is not an `OWNER`, `MEMBER`, or `COLLABORATOR`, the workflow removes `ready` and asks a maintainer to recreate the approved specification in a maintainer-authored issue. If the author is trusted, the workflow locks the issue so only collaborators can comment while work is active.
 3. **Agent blast-radius limits:**
    - Keep `main` protected with a branch protection rule or ruleset: require pull requests, CODEOWNERS/human approval, and required CI checks, and block direct pushes and force pushes.
